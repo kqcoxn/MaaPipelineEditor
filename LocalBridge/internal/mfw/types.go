@@ -17,6 +17,14 @@ type AdbDeviceInfo struct {
 	Config                    string   `json:"config"`
 }
 
+// Android 虚拟显示器信息（ID 为 SurfaceFlinger 十进制字符串，避免浮点精度丢失）
+type AdbVirtualDisplayInfo struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+}
+
 // Win32窗体信息
 type Win32WindowInfo struct {
 	Hwnd             string   `json:"hwnd"`
@@ -56,10 +64,13 @@ type ControllerInfo struct {
 	LastActiveAt   time.Time `json:"last_active_at"`
 	InputMethods   []string  `json:"input_methods,omitempty"`
 	AgentPath      string    `json:"agent_path,omitempty"`
-	Warning        string    `json:"warning,omitempty"`
-	screenshotGate screenshotGate
-	lifecycleMu    sync.Mutex
-	releaseADB     func()
+	Warning            string    `json:"warning,omitempty"`
+	adbPath            string
+	address            string
+	screenshotGate     screenshotGate
+	virtualScreencapMu sync.Mutex
+	lifecycleMu        sync.Mutex
+	releaseADB         func()
 }
 
 // 资源实例信息
@@ -92,11 +103,12 @@ type ScreenshotResolution struct {
 
 // 截图请求
 type ScreencapRequest struct {
-	ControllerID   string
-	UseCache       bool
-	Background     bool
-	Resolution     *ScreenshotResolution
-	OutputLongSide int32
+	ControllerID     string
+	UseCache         bool
+	Background       bool
+	Resolution       *ScreenshotResolution
+	OutputLongSide   int32
+	VirtualDisplayID string
 }
 
 // 截图结果

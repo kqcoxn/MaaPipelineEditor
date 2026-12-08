@@ -26,6 +26,7 @@ import {
 import IconFont from "./iconfonts";
 import UpdateLog from "./modals/UpdateLog";
 import { ConnectionPanel } from "./panels/main/ConnectionPanel";
+import { getSelectedVirtualDisplaySummary } from "./panels/main/connection/VirtualDisplaySelect";
 import { localServer } from "../services/server";
 import { useMFWStore, type DeviceInfo } from "@/stores/connection/mfwStore";
 import { useWSStore } from "@/stores/connection/wsStore";
@@ -183,6 +184,10 @@ const DeviceConnectionButton: React.FC<{ onOpenPanel: () => void }> = ({
   const connectionStatus = useMFWStore((state) => state.connectionStatus);
   const controllerType = useMFWStore((state) => state.controllerType);
   const deviceInfo = useMFWStore((state) => state.deviceInfo);
+  const adbVirtualDisplays = useMFWStore((state) => state.adbVirtualDisplays);
+  const selectedAdbVirtualDisplayId = useMFWStore(
+    (state) => state.selectedAdbVirtualDisplayId,
+  );
 
   // 获取设备名称
   const getDeviceName = () => {
@@ -194,11 +199,25 @@ const DeviceConnectionButton: React.FC<{ onOpenPanel: () => void }> = ({
   const isConnected = connectionStatus === "connected";
   const isConnecting = connectionStatus === "connecting";
 
+  const virtualDisplaySummary =
+    controllerType === "adb"
+      ? getSelectedVirtualDisplaySummary(
+          selectedAdbVirtualDisplayId,
+          adbVirtualDisplays,
+        )
+      : null;
+
   if (isConnected || isConnecting) {
     return (
       <Tooltip
         placement="bottom"
-        title={isConnecting ? "正在连接设备" : "点击管理设备连接"}
+        title={
+          isConnecting
+            ? "正在连接设备"
+            : virtualDisplaySummary
+              ? `点击管理设备连接（手动截图目标：${virtualDisplaySummary}）`
+              : "点击管理设备连接"
+        }
       >
         <Button
           type={isConnecting ? "default" : "primary"}

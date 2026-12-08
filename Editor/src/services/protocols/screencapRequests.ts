@@ -11,6 +11,7 @@ export interface ScreencapRequestParams {
   target_short_side?: number;
   use_raw_size?: boolean;
   output_long_side?: number;
+  virtual_display_id?: string;
 }
 
 export interface ScreencapResult {

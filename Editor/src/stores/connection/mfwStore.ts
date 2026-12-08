@@ -1,5 +1,8 @@
 import { create } from "zustand";
 import type { ControllerConnectionRequest } from "@/services/protocols/controllerConnection";
+import type { AdbVirtualDisplay } from "@/services/protocols/virtualDisplayRequests";
+
+export type { AdbVirtualDisplay };
 
 /**
  * 设备类型
@@ -128,6 +131,13 @@ interface MFWState {
   win32Windows: Win32Window[];
   linuxCompositors: LinuxCompositor[];
 
+  // 当前已连接 ADB 控制器的会话级虚拟屏截图目标（断连/换设备自动清空）
+  adbVirtualDisplays: AdbVirtualDisplay[];
+  adbVirtualDisplaysLoaded: boolean;
+  adbVirtualDisplaysLoading: boolean;
+  adbVirtualDisplaysError: string | null;
+  selectedAdbVirtualDisplayId: string | null;
+
   // 错误信息
   errorMessage: string | null;
 
@@ -143,6 +153,13 @@ interface MFWState {
   updateAdbDevices: (devices: AdbDevice[]) => void;
   updateWin32Windows: (windows: Win32Window[]) => void;
   updateLinuxCompositors: (compositors: LinuxCompositor[]) => void;
+  setAdbVirtualDisplayId: (displayId: string | null) => void;
+  setAdbVirtualDisplaysState: (patch: {
+    displays?: AdbVirtualDisplay[];
+    loaded?: boolean;
+    loading?: boolean;
+    error?: string | null;
+  }) => void;
   setErrorMessage: (message: string | null) => void;
   clearConnection: () => void;
 }
@@ -164,6 +181,11 @@ export const useMFWStore = create<MFWState>()((set) => ({
   adbDevices: [],
   win32Windows: [],
   linuxCompositors: [],
+  adbVirtualDisplays: [],
+  adbVirtualDisplaysLoaded: false,
+  adbVirtualDisplaysLoading: false,
+  adbVirtualDisplaysError: null,
+  selectedAdbVirtualDisplayId: null,
   errorMessage: null,
 
   // 设置连接状态
@@ -175,13 +197,26 @@ export const useMFWStore = create<MFWState>()((set) => ({
 
   // 设置控制器信息
   setControllerInfo: (type, id, info, appliedConnection = null) =>
-    set({
-      controllerType: type,
-      controllerId: id,
-      deviceInfo: info,
-      appliedConnection,
-      connectionStatus: id ? "connected" : "disconnected",
-      errorMessage: null,
+    set((state) => {
+      const keepVirtualDisplays =
+        type === "adb" && !!id && state.controllerId === id;
+      return {
+        controllerType: type,
+        controllerId: id,
+        deviceInfo: info,
+        appliedConnection,
+        connectionStatus: id ? "connected" : "disconnected",
+        errorMessage: null,
+        ...(keepVirtualDisplays
+          ? {}
+          : {
+              adbVirtualDisplays: [],
+              adbVirtualDisplaysLoaded: false,
+              adbVirtualDisplaysLoading: false,
+              adbVirtualDisplaysError: null,
+              selectedAdbVirtualDisplayId: null,
+            }),
+      };
     }),
 
   updateDeviceInfo: (info) => set({ deviceInfo: info }),
@@ -204,6 +239,20 @@ export const useMFWStore = create<MFWState>()((set) => ({
       linuxCompositors: compositors,
     }),
 
+  setAdbVirtualDisplayId: (displayId) =>
+    set({
+      selectedAdbVirtualDisplayId: displayId,
+    }),
+
+  setAdbVirtualDisplaysState: ({ displays, loaded, loading, error }) =>
+    set((state) => ({
+      adbVirtualDisplays: displays ?? state.adbVirtualDisplays,
+      adbVirtualDisplaysLoaded: loaded ?? state.adbVirtualDisplaysLoaded,
+      adbVirtualDisplaysLoading: loading ?? state.adbVirtualDisplaysLoading,
+      adbVirtualDisplaysError:
+        error !== undefined ? error : state.adbVirtualDisplaysError,
+    })),
+
   // 设置错误信息
   setErrorMessage: (message) =>
     set({
@@ -219,6 +268,11 @@ export const useMFWStore = create<MFWState>()((set) => ({
       controllerId: null,
       deviceInfo: null,
       appliedConnection: null,
+      adbVirtualDisplays: [],
+      adbVirtualDisplaysLoaded: false,
+      adbVirtualDisplaysLoading: false,
+      adbVirtualDisplaysError: null,
+      selectedAdbVirtualDisplayId: null,
       errorMessage: null,
     }),
 }));
