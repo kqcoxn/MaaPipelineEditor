@@ -162,7 +162,12 @@ interface MFWState {
   updateWin32Windows: (windows: Win32Window[]) => void;
   updateLinuxCompositors: (compositors: LinuxCompositor[]) => void;
   setAdbVirtualDisplayId: (displayId: string | null) => void;
-  setAdbVirtualDisplaysState: (patch: { displays?: AdbVirtualDisplay[]; loaded?: boolean; loading?: boolean; error?: string | null }) => void;
+  setAdbVirtualDisplaysState: (patch: {
+    displays?: AdbVirtualDisplay[];
+    loaded?: boolean;
+    loading?: boolean;
+    error?: string | null;
+  }) => void;
   setErrorMessage: (message: string | null) => void;
   clearConnection: () => void;
 }
@@ -231,13 +236,15 @@ export const useMFWStore = create<MFWState>()((set) => ({
       linuxCompositors: compositors,
     }),
 
-  setAdbVirtualDisplayId: (displayId) => set({ selectedAdbVirtualDisplayId: displayId }),
+  setAdbVirtualDisplayId: (displayId) =>
+    set({ selectedAdbVirtualDisplayId: displayId }),
   setAdbVirtualDisplaysState: ({ displays, loaded, loading, error }) =>
     set((state) => ({
       adbVirtualDisplays: displays ?? state.adbVirtualDisplays,
       adbVirtualDisplaysLoaded: loaded ?? state.adbVirtualDisplaysLoaded,
       adbVirtualDisplaysLoading: loading ?? state.adbVirtualDisplaysLoading,
-      adbVirtualDisplaysError: error !== undefined ? error : state.adbVirtualDisplaysError,
+      adbVirtualDisplaysError:
+        error !== undefined ? error : state.adbVirtualDisplaysError,
     })),
 
   // 设置错误信息
@@ -245,6 +252,7 @@ export const useMFWStore = create<MFWState>()((set) => ({
     set({
       errorMessage: message,
       connectionStatus: message ? "failed" : undefined,
+      ...(message ? INITIAL_VIRTUAL_DISPLAY_STATE : {}),
     }),
 
   // 清除连接状态

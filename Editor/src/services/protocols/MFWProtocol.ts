@@ -66,7 +66,12 @@ function readLastController(): ControllerConnectionRequest | null {
 export class MFWProtocol extends BaseProtocol {
   private disconnection = new ControllerDisconnection();
   private screencapRequests = new ScreencapRequestManager();
-  private virtualDisplayRequests = new PendingRequestManager<AdbVirtualDisplayListResult>("/etl/mfw/list_adb_virtual_displays", 8000, "虚拟显示器列表请求");
+  private virtualDisplayRequests =
+    new PendingRequestManager<AdbVirtualDisplayListResult>(
+      "/etl/mfw/list_adb_virtual_displays",
+      12000,
+      "虚拟显示器列表请求",
+    );
   private statusUnsubscribe: (() => void) | null = null;
   // OCR结果回调函数
   private ocrCallbacks: Array<(data: any) => void> = [];
@@ -869,8 +874,15 @@ export class MFWProtocol extends BaseProtocol {
     return sent;
   }
 
-  public listAdbVirtualDisplays(controllerId: string, signal?: AbortSignal): Promise<AdbVirtualDisplayListResult> {
-    return this.virtualDisplayRequests.request(this.wsClient, { controller_id: controllerId }, signal);
+  public listAdbVirtualDisplays(
+    controllerId: string,
+    signal?: AbortSignal,
+  ): Promise<AdbVirtualDisplayListResult> {
+    return this.virtualDisplayRequests.request(
+      this.wsClient,
+      { controller_id: controllerId },
+      signal,
+    );
   }
 
   /**

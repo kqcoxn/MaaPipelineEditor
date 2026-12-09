@@ -108,7 +108,14 @@ export const ScreenshotModalBase = memo(
     onImageLoaded,
     onReset,
   }: ScreenshotModalBaseProps) => {
-    const { connectionStatus, controllerType, controllerId, selectedAdbVirtualDisplayId = null, setAdbVirtualDisplayId, adbVirtualDisplaysLoading = false } = useMFWStore();
+    const {
+      connectionStatus,
+      controllerType,
+      controllerId,
+      selectedAdbVirtualDisplayId = null,
+      setAdbVirtualDisplayId,
+      adbVirtualDisplaysLoading = false,
+    } = useMFWStore();
     const { activate: openConnectionPanel } = usePanelOccupancy("connection");
     const resolutionMode = useConfigStore(
       (state) => state.configs.screenshotResolutionMode,
@@ -128,6 +135,7 @@ export const ScreenshotModalBase = memo(
     const loadedImageRef = useRef<HTMLImageElement | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const requestAbortControllerRef = useRef<AbortController | null>(null);
+    const screenshotSourceRef = useRef<"device" | "virtual" | "upload">("device");
     const selectedVirtualDisplayIdRef = useRef<string | null>(selectedAdbVirtualDisplayId);
     selectedVirtualDisplayIdRef.current = selectedAdbVirtualDisplayId;
 
@@ -193,6 +201,7 @@ export const ScreenshotModalBase = memo(
 
           if (result.success && result.image) {
             emitAchievementEvent("achievement:tool_screenshot_captured");
+            screenshotSourceRef.current = usingVirtualDisplay ? "virtual" : "device";
             setScreenshot(result.image);
             setScreenshotError(null);
             setImageLoaded(false);
@@ -252,6 +261,7 @@ export const ScreenshotModalBase = memo(
         const reader = new FileReader();
         reader.onload = () => {
           const dataUrl = reader.result as string;
+          screenshotSourceRef.current = "upload";
           setScreenshot(dataUrl);
           setScreenshotError(null);
           setImageLoaded(false);
@@ -313,7 +323,10 @@ export const ScreenshotModalBase = memo(
         loadedImageRef.current = null;
         setImageLoaded(false);
         setImageSize(null);
-        setScreenshotError({ text: "截图图像解码失败，请重新截图", virtual: !!selectedVirtualDisplayIdRef.current });
+        setScreenshotError({
+          text: "截图图像解码失败，请重新截图",
+          virtual: screenshotSourceRef.current === "virtual",
+        });
       };
       img.src = screenshot;
     }, [screenshot]);
@@ -332,11 +345,25 @@ export const ScreenshotModalBase = memo(
     }, [onClose, resetViewport, onReset]);
 
     const renderVirtualDisplayRecovery = (primaryRefresh: boolean) => (
-      <Space size={primaryRefresh ? 8 : 4} style={primaryRefresh ? { marginTop: 12 } : undefined}>
-        <Button size="small" type={primaryRefresh ? "primary" : "default"} loading={adbVirtualDisplaysLoading} onClick={() => controllerId && void refreshAdbVirtualDisplays(controllerId)}>
+      <Space
+        size={primaryRefresh ? 8 : 4}
+        style={primaryRefresh ? { marginTop: 12 } : undefined}
+      >
+        <Button
+          size="small"
+          type={primaryRefresh ? "primary" : "default"}
+          loading={adbVirtualDisplaysLoading}
+          onClick={() => controllerId && void refreshAdbVirtualDisplays(controllerId)}
+        >
           刷新虚拟屏
         </Button>
-        <Button size="small" onClick={() => { setAdbVirtualDisplayId?.(null); handleVirtualDisplayTargetChange(null); }}>
+        <Button
+          size="small"
+          onClick={() => {
+            setAdbVirtualDisplayId?.(null);
+            handleVirtualDisplayTargetChange(null);
+          }}
+        >
           切回默认屏幕
         </Button>
       </Space>
@@ -448,7 +475,13 @@ export const ScreenshotModalBase = memo(
               </div>
 
               {screenshot && screenshotError?.virtual && (
-                <Alert type="error" showIcon style={{ marginBottom: 8 }} title={screenshotError.text} action={renderVirtualDisplayRecovery(false)} />
+                <Alert
+                  type="error"
+                  showIcon
+                  style={{ marginBottom: 8 }}
+                  title={screenshotError.text}
+                  action={renderVirtualDisplayRecovery(false)}
+                />
               )}
 
               {/* 截图显示区 */}

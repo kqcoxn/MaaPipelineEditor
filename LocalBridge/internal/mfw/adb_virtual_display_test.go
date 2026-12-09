@@ -105,6 +105,106 @@ Display 11529215049089046592 (virtual, "HeadlessAndroid")
 	}
 }
 
+func TestParseSurfaceFlingerSectionBoundaryAndQuotedValues(t *testing.T) {
+	sample := `
+Virtual Display 11529215047107365983
+    name="Game isVirtual=false size=100x200"
+    activeMode 12 60 Hz
+    resolution=1280x720
+SurfaceFlinger global state:
+    isVirtual=false
+    size=[999 999]
+Virtual Display 11529215047107365984
+    powerMode=On
+Allocated buffers:
+    name="com.android.systemui"
+    isVirtual=false
+    width=800
+    height=600
+`
+	displays, err := parseSurfaceFlingerVirtualDisplays(sample)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(displays) != 2 {
+		t.Fatalf("expected 2 virtual displays, got %d: %+v", len(displays), displays)
+	}
+	if displays[0] != (AdbVirtualDisplayInfo{
+		ID:     "11529215047107365983",
+		Name:   "Game isVirtual=false size=100x200",
+		Width:  1280,
+		Height: 720,
+	}) {
+		t.Fatalf("unexpected first display: %+v", displays[0])
+	}
+	if displays[1] != (AdbVirtualDisplayInfo{ID: "11529215047107365984"}) {
+		t.Fatalf("unexpected second display (leaked section data): %+v", displays[1])
+	}
+}
+
+func TestListAdbVirtualDisplaysFallbackOnTruncateOrTimeout(t *testing.T) {
+	origRunner, origAcquire := adbCommandRunner, acquireAdbProcess
+	defer func() {
+		adbCommandRunner, acquireAdbProcess = origRunner, origAcquire
+	}()
+	acquireAdbProcess = func(string) func() { return func() {} }
+
+	fallbackOutput := []byte("Virtual Display 11529215047107365983\n  name=\"FallbackVD\"\n")
+
+	for _, tc := range []struct {
+		name           string
+		firstOut       adbCommandOutput
+		firstErr       error
+		expectFallback bool
+	}{
+		{
+			name:           "truncated",
+			firstOut:       adbCommandOutput{stdoutTruncated: true},
+			firstErr:       errors.New("killed"),
+			expectFallback: true,
+		},
+		{
+			name:           "timeout",
+			firstErr:       context.DeadlineExceeded,
+			expectFallback: true,
+		},
+		{
+			name:           "normalError",
+			firstOut:       adbCommandOutput{stderr: []byte("device offline")},
+			firstErr:       errors.New("exit status 1"),
+			expectFallback: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls [][]string
+			adbCommandRunner = func(ctx context.Context, adbPath string, args []string, maxStdout, maxStderr int) (adbCommandOutput, error) {
+				calls = append(calls, append([]string(nil), args...))
+				if len(calls) == 1 {
+					return tc.firstOut, tc.firstErr
+				}
+				return adbCommandOutput{stdout: fallbackOutput}, nil
+			}
+
+			displays, err := listAdbVirtualDisplays("adb", "127.0.0.1:5555")
+			if !tc.expectFallback {
+				if err == nil || len(calls) != 1 {
+					t.Fatalf("expected single failed call, got err=%v calls=%v", err, calls)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("expected fallback to succeed, got err: %v", err)
+			}
+			if len(calls) != 2 || calls[1][len(calls[1])-1] != "--displays" {
+				t.Fatalf("expected fallback to --displays, got calls: %v", calls)
+			}
+			if len(displays) != 1 || displays[0].Name != "FallbackVD" {
+				t.Fatalf("unexpected fallback displays: %+v", displays)
+			}
+		})
+	}
+}
+
 func TestParseSurfaceFlingerVirtualDisplaysPhysicalOnlyAndInvalid(t *testing.T) {
 	physicalOnly := `
 Display 4619827677550801152 (HWC display 0): displayName="Built-in Screen"

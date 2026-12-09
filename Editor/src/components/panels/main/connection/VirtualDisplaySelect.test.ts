@@ -49,5 +49,11 @@ describe("Android 虚拟屏标签与会话状态重置", () => {
     expect(useMFWStore.getState().selectedAdbVirtualDisplayId).toBeNull();
     expect(useMFWStore.getState().adbVirtualDisplays).toEqual([]);
     expect(useMFWStore.getState().adbVirtualDisplaysLoaded).toBe(false);
+
+    // 连接置为失败态（setErrorMessage）时同样重置虚拟屏会话状态
+    useMFWStore.getState().setAdbVirtualDisplayId("11529215048918000950");
+    useMFWStore.getState().setErrorMessage("连接中断");
+    expect(useMFWStore.getState().selectedAdbVirtualDisplayId).toBeNull();
+    expect(useMFWStore.getState().adbVirtualDisplays).toEqual([]);
   });
 });

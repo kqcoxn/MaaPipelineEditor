@@ -205,7 +205,13 @@ const DeviceConnectionButton: React.FC<{ onOpenPanel: () => void }> = ({
     return (
       <Tooltip
         placement="bottom"
-        title={isConnecting ? "正在连接设备" : virtualDisplaySummary ? `点击管理设备连接（手动截图目标：${virtualDisplaySummary}）` : "点击管理设备连接"}
+        title={
+          isConnecting
+            ? "正在连接设备"
+            : virtualDisplaySummary
+              ? `点击管理设备连接（手动截图目标：${virtualDisplaySummary}）`
+              : "点击管理设备连接"
+        }
       >
         <Button
           type={isConnecting ? "default" : "primary"}
