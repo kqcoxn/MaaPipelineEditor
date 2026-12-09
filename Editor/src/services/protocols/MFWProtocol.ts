@@ -17,14 +17,12 @@ import {
   type DeviceInfo,
 } from "@/stores/connection/mfwStore";
 import {
+  PendingRequestManager,
   ScreencapRequestManager,
+  type AdbVirtualDisplayListResult,
   type ScreencapRequestParams,
   type ScreencapResult,
 } from "./screencapRequests";
-import {
-  VirtualDisplayRequestManager,
-  type AdbVirtualDisplayListResult,
-} from "./virtualDisplayRequests";
 import { useConfigStore } from "@/stores/app/configStore";
 import { ControllerDisconnection } from "./controllerDisconnection";
 
@@ -68,7 +66,7 @@ function readLastController(): ControllerConnectionRequest | null {
 export class MFWProtocol extends BaseProtocol {
   private disconnection = new ControllerDisconnection();
   private screencapRequests = new ScreencapRequestManager();
-  private virtualDisplayRequests = new VirtualDisplayRequestManager();
+  private virtualDisplayRequests = new PendingRequestManager<AdbVirtualDisplayListResult>("/etl/mfw/list_adb_virtual_displays", 8000, "虚拟显示器列表请求");
   private statusUnsubscribe: (() => void) | null = null;
   // OCR结果回调函数
   private ocrCallbacks: Array<(data: any) => void> = [];
@@ -871,18 +869,8 @@ export class MFWProtocol extends BaseProtocol {
     return sent;
   }
 
-  /**
-   * 枚举当前已连接 ADB 控制器的 Android 虚拟显示器
-   */
-  public listAdbVirtualDisplays(
-    controllerId: string,
-    signal?: AbortSignal,
-  ): Promise<AdbVirtualDisplayListResult> {
-    return this.virtualDisplayRequests.request(
-      this.wsClient,
-      controllerId,
-      signal,
-    );
+  public listAdbVirtualDisplays(controllerId: string, signal?: AbortSignal): Promise<AdbVirtualDisplayListResult> {
+    return this.virtualDisplayRequests.request(this.wsClient, { controller_id: controllerId }, signal);
   }
 
   /**

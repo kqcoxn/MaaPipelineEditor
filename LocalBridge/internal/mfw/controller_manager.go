@@ -401,31 +401,32 @@ func (cm *ControllerManager) ListAdbVirtualDisplays(controllerID string) ([]AdbV
 	if err != nil {
 		return nil, err
 	}
-
 	displays, err := listAdbVirtualDisplays(adbPath, address)
 	if err != nil {
 		return nil, err
 	}
-
-	info.LastActiveAt = time.Now()
+	cm.touchController(info)
 	return displays, nil
+}
+
+func (cm *ControllerManager) touchController(info *ControllerInfo) {
+	cm.mu.Lock()
+	info.LastActiveAt = time.Now()
+	cm.mu.Unlock()
 }
 
 func (cm *ControllerManager) connectedAdbController(controllerID string) (*ControllerInfo, string, string, error) {
 	cm.mu.RLock()
 	info, exists := cm.controllers[controllerID]
 	cm.mu.RUnlock()
-
-	if !exists {
+	switch {
+	case !exists:
 		return nil, "", "", ErrControllerNotFound
-	}
-	if !info.Connected {
+	case !info.Connected:
 		return nil, "", "", ErrNotConnected
-	}
-	if !strings.EqualFold(info.Type, "ADB") {
+	case !strings.EqualFold(info.Type, "ADB"):
 		return nil, "", "", fmt.Errorf("仅 ADB 控制器支持 Android 虚拟显示器截图")
-	}
-	if strings.TrimSpace(info.adbPath) == "" || strings.TrimSpace(info.address) == "" {
+	case strings.TrimSpace(info.adbPath) == "" || strings.TrimSpace(info.address) == "":
 		return nil, "", "", fmt.Errorf("ADB 控制器缺少连接参数")
 	}
 	return info, info.adbPath, info.address, nil

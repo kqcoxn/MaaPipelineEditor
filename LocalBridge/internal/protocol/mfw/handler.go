@@ -566,22 +566,18 @@ func (h *MFWHandler) handleScreencap(conn *server.Connection, msg models.Message
 		virtualDisplayID = strID
 	}
 
-	var resolution *mfw.ScreenshotResolution
-	if virtualDisplayID == "" {
-		var err error
-		resolution, err = mfw.ParseOptionalScreenshotResolution(dataMap)
-		if err != nil {
-			conn.Send(models.Message{
-				Path: "/lte/mfw/screencap_result",
-				Data: map[string]interface{}{
-					"request_id":    requestID,
-					"controller_id": controllerID,
-					"success":       false,
-					"error":         err.Error(),
-				},
-			})
-			return
-		}
+	resolution, err := mfw.ParseOptionalScreenshotResolution(dataMap)
+	if err != nil {
+		conn.Send(models.Message{
+			Path: "/lte/mfw/screencap_result",
+			Data: map[string]interface{}{
+				"request_id":    requestID,
+				"controller_id": controllerID,
+				"success":       false,
+				"error":         err.Error(),
+			},
+		})
+		return
 	}
 
 	req := &mfw.ScreencapRequest{
@@ -591,10 +587,8 @@ func (h *MFWHandler) handleScreencap(conn *server.Connection, msg models.Message
 		Resolution:       resolution,
 		VirtualDisplayID: virtualDisplayID,
 	}
-	if virtualDisplayID == "" {
-		if value, ok := dataMap["output_long_side"].(float64); ok && value > 0 {
-			req.OutputLongSide = int32(value)
-		}
+	if value, ok := dataMap["output_long_side"].(float64); ok && value > 0 {
+		req.OutputLongSide = int32(value)
 	}
 
 	result, err := h.service.ControllerManager().Screencap(req)

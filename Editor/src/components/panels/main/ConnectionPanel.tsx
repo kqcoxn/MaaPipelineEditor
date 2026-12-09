@@ -265,13 +265,7 @@ const ConnectionPanelContent = memo(
                   </Text>
                 </div>
                 {controllerType === "adb" && (
-                  <div
-                    style={{
-                      marginTop: 10,
-                      paddingTop: 10,
-                      borderTop: "1px solid #d9f7be",
-                    }}
-                  >
+                  <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid #d9f7be" }}>
                     <VirtualDisplaySelect />
                   </div>
                 )}

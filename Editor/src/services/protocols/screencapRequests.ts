@@ -1,7 +1,5 @@
 import type { LocalWebSocketServer } from "../server";
 
-const REQUEST_TIMEOUT_MS = 10000;
-
 export interface ScreencapRequestParams {
   controller_id: string;
   use_cache?: boolean;
@@ -24,73 +22,65 @@ export interface ScreencapResult {
   error?: string;
 }
 
-interface PendingRequest {
-  resolve: (result: ScreencapResult) => void;
+export interface AdbVirtualDisplay {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+}
+
+export interface AdbVirtualDisplayListResult {
+  request_id: string;
+  controller_id: string;
+  success: boolean;
+  displays?: AdbVirtualDisplay[];
+  error?: string;
+}
+
+interface PendingRequest<TResult> {
+  resolve: (result: TResult) => void;
   reject: (error: Error) => void;
   timeoutId: ReturnType<typeof setTimeout>;
   signal?: AbortSignal;
   abortHandler?: () => void;
 }
 
-export class ScreencapRequestManager {
-  private pendingRequests = new Map<string, PendingRequest>();
+export class PendingRequestManager<TResult extends { request_id?: string }> {
+  private pendingRequests = new Map<string, PendingRequest<TResult>>();
+
+  constructor(
+    private readonly path: string,
+    private readonly timeoutMs: number,
+    private readonly label: string,
+  ) {}
 
   request(
     wsClient: LocalWebSocketServer | null,
-    params: ScreencapRequestParams,
+    payload: Record<string, unknown>,
     signal?: AbortSignal,
-  ): Promise<ScreencapResult> {
-    if (!wsClient) {
-      return Promise.reject(new Error("LocalBridge 未连接"));
-    }
-    if (signal?.aborted) {
-      return Promise.reject(new DOMException("截图请求已取消", "AbortError"));
-    }
+  ): Promise<TResult> {
+    if (!wsClient) return Promise.reject(new Error("LocalBridge 未连接"));
+    if (signal?.aborted) return Promise.reject(new DOMException(`${this.label}已取消`, "AbortError"));
 
     const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    return new Promise<ScreencapResult>((resolve, reject) => {
+    return new Promise<TResult>((resolve, reject) => {
       const abortHandler = signal
-        ? () => {
-            this.reject(
-              requestId,
-              new DOMException("截图请求已取消", "AbortError"),
-            );
-          }
+        ? () => this.reject(requestId, new DOMException(`${this.label}已取消`, "AbortError"))
         : undefined;
-      const timeoutId = setTimeout(() => {
-        this.reject(requestId, new Error("截图请求超时"));
-      }, REQUEST_TIMEOUT_MS);
+      const timeoutId = setTimeout(() => this.reject(requestId, new Error(`${this.label}超时`)), this.timeoutMs);
 
-      this.pendingRequests.set(requestId, {
-        resolve,
-        reject,
-        timeoutId,
-        signal,
-        abortHandler,
-      });
-      if (signal && abortHandler) {
-        signal.addEventListener("abort", abortHandler, { once: true });
-      }
+      this.pendingRequests.set(requestId, { resolve, reject, timeoutId, signal, abortHandler });
+      if (signal && abortHandler) signal.addEventListener("abort", abortHandler, { once: true });
 
-      const sent = wsClient.send("/etl/mfw/request_screencap", {
-        ...params,
-        request_id: requestId,
-      });
-      if (!sent) {
-        this.reject(requestId, new Error("截图请求发送失败"));
+      if (!wsClient.send(this.path, { ...payload, request_id: requestId })) {
+        this.reject(requestId, new Error(`${this.label}发送失败`));
       }
     });
   }
 
-  resolve(result: ScreencapResult): void {
-    const requestId = result?.request_id;
-    if (!requestId) {
-      console.warn("[MFWProtocol] Screenshot result missing request_id");
-      return;
-    }
-
-    const pending = this.take(requestId);
-    pending?.resolve(result);
+  resolve(result: TResult): void {
+    if (!result?.request_id) return;
+    this.take(result.request_id)?.resolve(result);
   }
 
   rejectAll(reason: string): void {
@@ -99,10 +89,9 @@ export class ScreencapRequestManager {
     }
   }
 
-  private take(requestId: string): PendingRequest | undefined {
+  private take(requestId: string): PendingRequest<TResult> | undefined {
     const pending = this.pendingRequests.get(requestId);
     if (!pending) return undefined;
-
     this.pendingRequests.delete(requestId);
     clearTimeout(pending.timeoutId);
     if (pending.signal && pending.abortHandler) {
@@ -112,7 +101,20 @@ export class ScreencapRequestManager {
   }
 
   private reject(requestId: string, error: Error): void {
-    const pending = this.take(requestId);
-    pending?.reject(error);
+    this.take(requestId)?.reject(error);
+  }
+}
+
+export class ScreencapRequestManager extends PendingRequestManager<ScreencapResult> {
+  constructor() {
+    super("/etl/mfw/request_screencap", 10000, "截图请求");
+  }
+
+  override request(
+    wsClient: LocalWebSocketServer | null,
+    params: ScreencapRequestParams,
+    signal?: AbortSignal,
+  ): Promise<ScreencapResult> {
+    return super.request(wsClient, { ...params }, signal);
   }
 }

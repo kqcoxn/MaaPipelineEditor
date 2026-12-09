@@ -64,6 +64,47 @@ Virtual Display 11529215048918000952:
 	}
 }
 
+func TestParseSurfaceFlingerFullDumpMergesCompositionSize(t *testing.T) {
+	// Android 15 真实输出结构：Virtual Display 块仅含名称，分辨率在 Composition Display State 块中
+	sample := `
+Display 4630946652107814787
+    connectionType=Internal
+    activeMode={id=2, hwcId=2, resolution=1264x2780}
+Virtual Display 11529215047107365983
+    name="MaaWH-VD"
+    powerMode=On
+Virtual Display 11529215049089046592
+    name="HeadlessAndroid"
+    powerMode=On
+Display 4630946652107814787 (physical, "")
+   Composition Display State:
+   displaySpace=ProjectionSpace{bounds=Rect(0, 0, 1264, 2780)}
+Display 11529215047107365983 (virtual, "MaaWH-VD")
+   Composition Display State:
+   layerStackSpace=ProjectionSpace{bounds=Rect(0, 0, 1280, 720), content=Rect(0, 0, 1280, 720)}
+   Composition RenderSurface State:
+   size=[1280 720] ANativeWindow=0x1
+  - Output Layer 0x1(FakeLayer)
+      size=[100 100]
+Display 11529215049089046592 (virtual, "HeadlessAndroid")
+   Composition Display State:
+   layerStackSpace=ProjectionSpace{bounds=Rect(0, 0, 1920, 1080), content=Rect(0, 0, 1920, 1080)}
+`
+	displays, err := parseSurfaceFlingerVirtualDisplays(sample)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(displays) != 2 {
+		t.Fatalf("expected 2 merged virtual displays, got %d: %+v", len(displays), displays)
+	}
+	if displays[0] != (AdbVirtualDisplayInfo{ID: "11529215047107365983", Name: "MaaWH-VD", Width: 1280, Height: 720}) {
+		t.Fatalf("unexpected first display: %+v", displays[0])
+	}
+	if displays[1] != (AdbVirtualDisplayInfo{ID: "11529215049089046592", Name: "HeadlessAndroid", Width: 1920, Height: 1080}) {
+		t.Fatalf("unexpected second display: %+v", displays[1])
+	}
+}
+
 func TestParseSurfaceFlingerVirtualDisplaysPhysicalOnlyAndInvalid(t *testing.T) {
 	physicalOnly := `
 Display 4619827677550801152 (HWC display 0): displayName="Built-in Screen"
@@ -95,7 +136,7 @@ func TestVirtualDisplayIDValidationAndPNGChecks(t *testing.T) {
 	}
 
 	for _, invalidID := range []string{"", " 123", "123 ", "-1", "123;id", "0x10", strings.Repeat("9", maxVirtualDisplayIDLength+1)} {
-		if _, _, _, err := captureAdbVirtualDisplayPNG("adb", "127.0.0.1:5555", invalidID); err == nil {
+		if _, _, _, err := captureAdbVirtualDisplayPNG("adb", "127.0.0.1:5555", invalidID, nil, 0); err == nil {
 			t.Fatalf("expected invalid display id %q to fail", invalidID)
 		}
 	}
@@ -110,6 +151,48 @@ func TestVirtualDisplayIDValidationAndPNGChecks(t *testing.T) {
 	}
 	if _, _, err := validatePNGBytes([]byte("Failed to take screenshot. Status: -2")); err == nil {
 		t.Fatalf("expected non-PNG output to fail validation")
+	}
+}
+
+func TestVirtualDisplayResolutionScalingAndProcessGuard(t *testing.T) {
+	origRunner, origAcquire := adbCommandRunner, acquireAdbProcess
+	defer func() {
+		adbCommandRunner, acquireAdbProcess = origRunner, origAcquire
+	}()
+
+	var acquireCount, releaseCount int
+	acquireAdbProcess = func(path string) func() {
+		acquireCount++
+		return func() { releaseCount++ }
+	}
+	png1080p := makeTestPNG(t, 1920, 1080)
+	adbCommandRunner = func(ctx context.Context, adbPath string, args []string, maxStdout, maxStderr int) (adbCommandOutput, error) {
+		return adbCommandOutput{stdout: png1080p}, nil
+	}
+
+	// 短边 720 缩放：1920x1080 -> 1280x720
+	scaled, w, h, err := captureAdbVirtualDisplayPNG("adb", "127.0.0.1:5555", "11529215048918000950", &ScreenshotResolution{TargetShortSide: 720}, 0)
+	if err != nil || w != 1280 || h != 720 {
+		t.Fatalf("expected 1280x720, got %dx%d err=%v", w, h, err)
+	}
+	if dw, dh, err := validatePNGBytes(scaled); err != nil || dw != 1280 || dh != 720 {
+		t.Fatalf("scaled png invalid: %dx%d err=%v", dw, dh, err)
+	}
+
+	// 原始尺寸模式应零重编码直接返回原字节
+	rawOut, w, h, err := captureAdbVirtualDisplayPNG("adb", "127.0.0.1:5555", "11529215048918000950", &ScreenshotResolution{UseRawSize: true}, 0)
+	if err != nil || w != 1920 || h != 1080 || !bytes.Equal(rawOut, png1080p) {
+		t.Fatalf("expected raw passthrough 1920x1080, got %dx%d err=%v", w, h, err)
+	}
+
+	// Expand 参考分辨率：[1280, 720] 对 1080x1920 -> 1280x2276
+	tw, th := resolveScreenshotTargetSize(1080, 1920, &ScreenshotResolution{TargetExpand: [2]int32{1280, 720}}, 0)
+	if tw != 1280 || th != 2276 {
+		t.Fatalf("unexpected expand target: %dx%d", tw, th)
+	}
+
+	if acquireCount != 2 || releaseCount != 2 {
+		t.Fatalf("expected adbprocess acquire/release balanced (2/2), got %d/%d", acquireCount, releaseCount)
 	}
 }
 
@@ -234,5 +317,69 @@ func TestControllerManagerVirtualDisplayRejectsNonAdbOrBackground(t *testing.T) 
 		VirtualDisplayID: "123",
 	}); err == nil {
 		t.Fatalf("expected background virtual display screencap to be rejected")
+	}
+}
+
+func BenchmarkValidatePNG1280x720(b *testing.B) {
+	img := image.NewNRGBA(image.Rect(0, 0, 1280, 720))
+	for y := 0; y < 720; y++ {
+		for x := 0; x < 1280; x++ {
+			img.SetNRGBA(x, y, color.NRGBA{R: uint8(x), G: uint8(y), B: uint8(x ^ y), A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		b.Fatal(err)
+	}
+	raw := buf.Bytes()
+	b.ResetTimer()
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		w, h, err := validatePNGBytes(raw)
+		if err != nil || w != 1280 || h != 720 {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkParseSurfaceFlingerVirtualDisplays(b *testing.B) {
+	sample := strings.Repeat(`Display 4619827677550801152 (HWC display 0): port=0 pnpId=QCM displayName="Built-in Screen"
+  isVirtual=false
+  powerMode=ON
+  activeMode=DisplayMode{id=0, resolution=1264x2780, vsyncRate=120.00 Hz}
+  supportedModes=[DisplayMode{id=0, resolution=1264x2780, vsyncRate=120.00 Hz}, DisplayMode{id=1, resolution=1264x2780, vsyncRate=60.00 Hz}]
+  colorModes=[NATIVE, SRGB, DISPLAY_P3]
+  viewport=Rect(0, 0, 1264, 2780)
+`, 3) + `Display 11529215048918000950 (virtual):
+  name="GameVirtual"
+  activeMode=DisplayMode{id=0, hwcId=0, resolution=1280x720, vsyncRate=60.00 Hz}
+  layerStackSpaceRect=Rect(0, 0, 1280, 720)
+Display 11529215048918000951 (HWC display 2):
+  isVirtual=true
+  displayName="GameVirtual"
+  displayWidth=1920
+  displayHeight=1080
+Virtual Display 11529215048918000952:
+  layerStack=3
+  bounds=Rect(0, 0, 1600, 900)
+`
+	b.ResetTimer()
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		displays, err := parseSurfaceFlingerVirtualDisplays(sample)
+		if err != nil || len(displays) != 3 {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodePNGDataURL1280x720(b *testing.B) {
+	raw := make([]byte, 512*1024)
+	b.ResetTimer()
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		if len(encodePNGDataURL(raw)) == 0 {
+			b.Fatal("empty")
+		}
 	}
 }

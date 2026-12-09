@@ -58,20 +58,19 @@ func (cm *ControllerManager) virtualDisplayScreencap(req *ScreencapRequest) (*Sc
 	}
 	defer info.virtualScreencapMu.Unlock()
 
-	rawPNG, width, height, err := captureAdbVirtualDisplayPNG(adbPath, address, req.VirtualDisplayID)
+	rawPNG, width, height, err := captureAdbVirtualDisplayPNG(adbPath, address, req.VirtualDisplayID, req.Resolution, req.OutputLongSide)
 	if err != nil {
 		return nil, err
 	}
 
-	now := time.Now()
-	info.LastActiveAt = now
+	cm.touchController(info)
 	return &ScreencapResult{
 		ControllerID: req.ControllerID,
 		Success:      true,
 		ImageData:    encodePNGDataURL(rawPNG),
 		Width:        width,
 		Height:       height,
-		Timestamp:    now.Format(time.RFC3339),
+		Timestamp:    time.Now().Format(time.RFC3339),
 	}, nil
 }
 

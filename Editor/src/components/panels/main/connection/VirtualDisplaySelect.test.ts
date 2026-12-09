@@ -22,7 +22,7 @@ describe("Android 虚拟屏标签与会话状态重置", () => {
       "Game #2 (…0951) · 1920×1080",
     );
     expect(formatVirtualDisplayLabel(displays[2], 2, displays)).toBe(
-      "虚拟显示器 #3 (…0952) · 尺寸未知",
+      "虚拟显示器 #3 (…0952)",
     );
     expect(formatVirtualDisplayLabel(displays[3], 3, displays)).toBe(
       "Unique (1600×900)",

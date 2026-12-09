@@ -1,8 +1,16 @@
 import { create } from "zustand";
 import type { ControllerConnectionRequest } from "@/services/protocols/controllerConnection";
-import type { AdbVirtualDisplay } from "@/services/protocols/virtualDisplayRequests";
+import type { AdbVirtualDisplay } from "@/services/protocols/screencapRequests";
 
 export type { AdbVirtualDisplay };
+
+const INITIAL_VIRTUAL_DISPLAY_STATE = {
+  adbVirtualDisplays: [] as AdbVirtualDisplay[],
+  adbVirtualDisplaysLoaded: false,
+  adbVirtualDisplaysLoading: false,
+  adbVirtualDisplaysError: null as string | null,
+  selectedAdbVirtualDisplayId: null as string | null,
+};
 
 /**
  * 设备类型
@@ -154,12 +162,7 @@ interface MFWState {
   updateWin32Windows: (windows: Win32Window[]) => void;
   updateLinuxCompositors: (compositors: LinuxCompositor[]) => void;
   setAdbVirtualDisplayId: (displayId: string | null) => void;
-  setAdbVirtualDisplaysState: (patch: {
-    displays?: AdbVirtualDisplay[];
-    loaded?: boolean;
-    loading?: boolean;
-    error?: string | null;
-  }) => void;
+  setAdbVirtualDisplaysState: (patch: { displays?: AdbVirtualDisplay[]; loaded?: boolean; loading?: boolean; error?: string | null }) => void;
   setErrorMessage: (message: string | null) => void;
   clearConnection: () => void;
 }
@@ -181,11 +184,7 @@ export const useMFWStore = create<MFWState>()((set) => ({
   adbDevices: [],
   win32Windows: [],
   linuxCompositors: [],
-  adbVirtualDisplays: [],
-  adbVirtualDisplaysLoaded: false,
-  adbVirtualDisplaysLoading: false,
-  adbVirtualDisplaysError: null,
-  selectedAdbVirtualDisplayId: null,
+  ...INITIAL_VIRTUAL_DISPLAY_STATE,
   errorMessage: null,
 
   // 设置连接状态
@@ -193,31 +192,24 @@ export const useMFWStore = create<MFWState>()((set) => ({
     set({
       connectionStatus: status,
       errorMessage: status === "failed" ? null : undefined,
+      ...(status === "disconnected" || status === "failed"
+        ? INITIAL_VIRTUAL_DISPLAY_STATE
+        : {}),
     }),
 
   // 设置控制器信息
   setControllerInfo: (type, id, info, appliedConnection = null) =>
-    set((state) => {
-      const keepVirtualDisplays =
-        type === "adb" && !!id && state.controllerId === id;
-      return {
-        controllerType: type,
-        controllerId: id,
-        deviceInfo: info,
-        appliedConnection,
-        connectionStatus: id ? "connected" : "disconnected",
-        errorMessage: null,
-        ...(keepVirtualDisplays
-          ? {}
-          : {
-              adbVirtualDisplays: [],
-              adbVirtualDisplaysLoaded: false,
-              adbVirtualDisplaysLoading: false,
-              adbVirtualDisplaysError: null,
-              selectedAdbVirtualDisplayId: null,
-            }),
-      };
-    }),
+    set((state) => ({
+      controllerType: type,
+      controllerId: id,
+      deviceInfo: info,
+      appliedConnection,
+      connectionStatus: id ? "connected" : "disconnected",
+      errorMessage: null,
+      ...(type === "adb" && !!id && state.controllerId === id
+        ? {}
+        : INITIAL_VIRTUAL_DISPLAY_STATE),
+    })),
 
   updateDeviceInfo: (info) => set({ deviceInfo: info }),
 
@@ -239,18 +231,13 @@ export const useMFWStore = create<MFWState>()((set) => ({
       linuxCompositors: compositors,
     }),
 
-  setAdbVirtualDisplayId: (displayId) =>
-    set({
-      selectedAdbVirtualDisplayId: displayId,
-    }),
-
+  setAdbVirtualDisplayId: (displayId) => set({ selectedAdbVirtualDisplayId: displayId }),
   setAdbVirtualDisplaysState: ({ displays, loaded, loading, error }) =>
     set((state) => ({
       adbVirtualDisplays: displays ?? state.adbVirtualDisplays,
       adbVirtualDisplaysLoaded: loaded ?? state.adbVirtualDisplaysLoaded,
       adbVirtualDisplaysLoading: loading ?? state.adbVirtualDisplaysLoading,
-      adbVirtualDisplaysError:
-        error !== undefined ? error : state.adbVirtualDisplaysError,
+      adbVirtualDisplaysError: error !== undefined ? error : state.adbVirtualDisplaysError,
     })),
 
   // 设置错误信息
@@ -268,11 +255,7 @@ export const useMFWStore = create<MFWState>()((set) => ({
       controllerId: null,
       deviceInfo: null,
       appliedConnection: null,
-      adbVirtualDisplays: [],
-      adbVirtualDisplaysLoaded: false,
-      adbVirtualDisplaysLoading: false,
-      adbVirtualDisplaysError: null,
-      selectedAdbVirtualDisplayId: null,
+      ...INITIAL_VIRTUAL_DISPLAY_STATE,
       errorMessage: null,
     }),
 }));

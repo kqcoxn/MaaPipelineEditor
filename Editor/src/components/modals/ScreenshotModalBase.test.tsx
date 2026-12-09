@@ -93,7 +93,7 @@ describe("ScreenshotModalBase", () => {
     unmount();
   });
 
-  it("选中虚拟屏时透传大整数字符串 ID、忽略分辨率参数，失败时不静默回退且支持原地切回默认屏幕", async () => {
+  it("选中虚拟屏时透传大整数字符串 ID 与全局分辨率参数，失败时不静默回退且支持原地切回默认屏幕", async () => {
     mfwState.selectedAdbVirtualDisplayId = "11529215048918000950";
     mfwState.adbVirtualDisplays = [
       { id: "11529215048918000950", name: "GameVirtual", width: 1280, height: 720 },
@@ -115,6 +115,7 @@ describe("ScreenshotModalBase", () => {
     await waitFor(() => expect(requestScreencap).toHaveBeenCalledTimes(1));
     expect(requestScreencap.mock.calls[0][0]).toEqual({
       controller_id: "controller-1",
+      target_short_side: 720,
       virtual_display_id: "11529215048918000950",
     });
     expect(setAdbVirtualDisplayId).not.toHaveBeenCalled();
