@@ -76,6 +76,8 @@ func (cm *ControllerManager) CreateAdbController(adbPath, address string, screen
 
 	info := &ControllerInfo{
 		releaseADB:   releaseADB,
+		adbPath:      adbPath,
+		address:      address,
 		ControllerID: controllerID,
 		Type:         "ADB",
 		Controller:   ctrl,
@@ -391,6 +393,43 @@ func (cm *ControllerManager) GetControllerStatus(controllerID string) (bool, str
 	}
 
 	return info.Connected, info.UUID, nil
+}
+
+// 枚举已连接 ADB 控制器的 Android 虚拟显示器
+func (cm *ControllerManager) ListAdbVirtualDisplays(controllerID string) ([]AdbVirtualDisplayInfo, error) {
+	info, adbPath, address, err := cm.connectedAdbController(controllerID)
+	if err != nil {
+		return nil, err
+	}
+	displays, err := listAdbVirtualDisplays(adbPath, address)
+	if err != nil {
+		return nil, err
+	}
+	cm.touchController(info)
+	return displays, nil
+}
+
+func (cm *ControllerManager) touchController(info *ControllerInfo) {
+	cm.mu.Lock()
+	info.LastActiveAt = time.Now()
+	cm.mu.Unlock()
+}
+
+func (cm *ControllerManager) connectedAdbController(controllerID string) (*ControllerInfo, string, string, error) {
+	cm.mu.RLock()
+	info, exists := cm.controllers[controllerID]
+	cm.mu.RUnlock()
+	switch {
+	case !exists:
+		return nil, "", "", ErrControllerNotFound
+	case !info.Connected:
+		return nil, "", "", ErrNotConnected
+	case !strings.EqualFold(info.Type, "ADB"):
+		return nil, "", "", fmt.Errorf("仅 ADB 控制器支持 Android 虚拟显示器截图")
+	case strings.TrimSpace(info.adbPath) == "" || strings.TrimSpace(info.address) == "":
+		return nil, "", "", fmt.Errorf("ADB 控制器缺少连接参数")
+	}
+	return info, info.adbPath, info.address, nil
 }
 
 // 列出所有控制器

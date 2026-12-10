@@ -34,6 +34,7 @@ import {
   LinuxForm,
   MacOSForm,
   MethodConfig,
+  VirtualDisplaySelect,
   detectPlatform,
   PLATFORM_TABS,
   MACOS_DEFAULT_METHODS,
@@ -51,6 +52,7 @@ const ConnectionPanelContent = memo(
   ({ open, onClose }: ConnectionPanelProps) => {
     const {
       connectionStatus,
+      controllerType,
       controllerId,
       deviceInfo,
       adbDevices,
@@ -262,6 +264,11 @@ const ConnectionPanelContent = memo(
                       "未知设备"}
                   </Text>
                 </div>
+                {controllerType === "adb" && (
+                  <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid #d9f7be" }}>
+                    <VirtualDisplaySelect />
+                  </div>
+                )}
               </Card>
             )}
 

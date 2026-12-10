@@ -30,6 +30,10 @@ func (cm *ControllerManager) SetScreenshotResolution(controllerID string, resolu
 }
 
 func (cm *ControllerManager) Screencap(req *ScreencapRequest) (*ScreencapResult, error) {
+	if req.VirtualDisplayID != "" {
+		return cm.virtualDisplayScreencap(req)
+	}
+
 	info, ctrl, err := cm.screenshotController(req.ControllerID)
 	if err != nil {
 		return nil, err
@@ -39,6 +43,35 @@ func (cm *ControllerManager) Screencap(req *ScreencapRequest) (*ScreencapResult,
 		return cm.backgroundScreencap(info, ctrl, req)
 	}
 	return cm.activeScreencap(info, ctrl, req)
+}
+
+func (cm *ControllerManager) virtualDisplayScreencap(req *ScreencapRequest) (*ScreencapResult, error) {
+	if req.Background {
+		return nil, fmt.Errorf("后台截图不支持虚拟显示器目标")
+	}
+	info, adbPath, address, err := cm.connectedAdbController(req.ControllerID)
+	if err != nil {
+		return nil, err
+	}
+	if !info.virtualScreencapMu.TryLock() {
+		return nil, ErrScreencapBusy
+	}
+	defer info.virtualScreencapMu.Unlock()
+
+	rawPNG, width, height, err := captureAdbVirtualDisplayPNG(adbPath, address, req.VirtualDisplayID, req.Resolution, req.OutputLongSide)
+	if err != nil {
+		return nil, err
+	}
+
+	cm.touchController(info)
+	return &ScreencapResult{
+		ControllerID: req.ControllerID,
+		Success:      true,
+		ImageData:    encodePNGDataURL(rawPNG),
+		Width:        width,
+		Height:       height,
+		Timestamp:    time.Now().Format(time.RFC3339),
+	}, nil
 }
 
 func (cm *ControllerManager) backgroundScreencap(

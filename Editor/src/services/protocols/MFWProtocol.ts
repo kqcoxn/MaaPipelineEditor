@@ -17,7 +17,9 @@ import {
   type DeviceInfo,
 } from "@/stores/connection/mfwStore";
 import {
+  PendingRequestManager,
   ScreencapRequestManager,
+  type AdbVirtualDisplayListResult,
   type ScreencapRequestParams,
   type ScreencapResult,
 } from "./screencapRequests";
@@ -64,6 +66,12 @@ function readLastController(): ControllerConnectionRequest | null {
 export class MFWProtocol extends BaseProtocol {
   private disconnection = new ControllerDisconnection();
   private screencapRequests = new ScreencapRequestManager();
+  private virtualDisplayRequests =
+    new PendingRequestManager<AdbVirtualDisplayListResult>(
+      "/etl/mfw/list_adb_virtual_displays",
+      12000,
+      "虚拟显示器列表请求",
+    );
   private statusUnsubscribe: (() => void) | null = null;
   // OCR结果回调函数
   private ocrCallbacks: Array<(data: any) => void> = [];
@@ -108,6 +116,7 @@ export class MFWProtocol extends BaseProtocol {
         useMFWStore.setState({ iosDiscoveryPending: false });
         this.disconnection.cancel("LocalBridge 连接已断开");
         this.screencapRequests.rejectAll("LocalBridge 连接已断开");
+        this.virtualDisplayRequests.rejectAll("LocalBridge 连接已断开");
         this.clearControllerConnection();
         this.lastConnectionDevice = null;
         this.lastConnectionRequest = null;
@@ -146,6 +155,9 @@ export class MFWProtocol extends BaseProtocol {
     // 注册截图路由
     this.wsClient.registerRoute("/lte/mfw/screencap_result", (data) =>
       this.handleScreencapResult(data),
+    );
+    this.wsClient.registerRoute("/lte/mfw/adb_virtual_displays", (data) =>
+      this.handleAdbVirtualDisplays(data),
     );
 
     // 注册 OCR 结果路由
@@ -202,6 +214,7 @@ export class MFWProtocol extends BaseProtocol {
     this.statusUnsubscribe?.();
     this.statusUnsubscribe = null;
     this.screencapRequests.rejectAll("MaaFramework 协议已注销");
+    this.virtualDisplayRequests.rejectAll("MaaFramework 协议已注销");
     this.clearControllerConnection();
     this.lastConnectionDevice = null;
     this.lastConnectionRequest = null;
@@ -488,6 +501,14 @@ export class MFWProtocol extends BaseProtocol {
    */
   private handleScreencapResult(data: ScreencapResult): void {
     this.screencapRequests.resolve(data);
+  }
+
+  /**
+   * 处理 ADB 虚拟显示器列表结果
+   * 路由: /lte/mfw/adb_virtual_displays
+   */
+  private handleAdbVirtualDisplays(data: AdbVirtualDisplayListResult): void {
+    this.virtualDisplayRequests.resolve(data);
   }
 
   /**
@@ -851,6 +872,17 @@ export class MFWProtocol extends BaseProtocol {
       };
     }
     return sent;
+  }
+
+  public listAdbVirtualDisplays(
+    controllerId: string,
+    signal?: AbortSignal,
+  ): Promise<AdbVirtualDisplayListResult> {
+    return this.virtualDisplayRequests.request(
+      this.wsClient,
+      { controller_id: controllerId },
+      signal,
+    );
   }
 
   /**
