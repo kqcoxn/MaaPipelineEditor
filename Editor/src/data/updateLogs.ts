@@ -117,7 +117,7 @@ export const longTermPreview: ForecastSection = {
 };
 
 export const nextPreview: ForecastSection = {
-  title: "Next Version 至 v2.2.0",
+  title: "Next Version 至 v2.3.0",
   notice: "预告内容会随开发进度与实际需求调整，不代表最终承诺。",
   items: [
     {
@@ -129,6 +129,32 @@ export const nextPreview: ForecastSection = {
 };
 
 export const updateLogs: UpdateLogItem[] = [
+  {
+    version: "2.2.0",
+    date: "2026-12-14",
+    type: "major",
+    maafwVersion: "6.1.0-beta.2",
+    updates: {
+      features: [
+        "🧭 调试器接入运行时观测能力：支持按需开启 CaptureConfig 捕获并查看节点执行期实际生效的 Pipeline 配置，支持展示识别图像缓存状态、子任务关联（Context.Task）与节点流转（Node.Transition）信息",
+        "🩺 资源加载失败接入结构化精准诊断：加载或体检失败时直接展示出错文件、节点、字段、错误码与修复建议",
+        "🔌 新增 HarmonyOS（HDC）、IPC 与 Custom 原生动态库控制器连接支持（加载外部动态库前提供安全信任确认）",
+        "🪟 Win32 连接支持“延迟绑定（连接本机）”冷启动模式，可配合 StartApp 与 BindTarget 节点完整调试",
+        "📱 支持 ADB Android 虚拟显示器选择与手动截图",
+      ],
+      perfs: [
+        "按调试产物策略精细控制识别原图与绘制图采集开关，减少非调试运行与长时间调试的内存开销",
+        "诊断日志导出兼容 MaaFramework 新的 .log.gz 轮转备份命名与 MaaTrace 会话文件（events.jsonl）",
+      ],
+      maafw: [
+        "全面适配 MaaFramework v6.0.0 与 v6.1.0-beta.2，Go Binding 升级至 v4.1.0",
+        "新增 BindTarget 动作，OCR 新增 condition 数值比较与 engine（WeChatOCR）字段，点击/长按/滑动/触控/滚轮动作新增取点方式（target_method / begin_method / end_method）",
+        "Linux 控制器新增 ExtImage（推荐）与 Weston 截图方式，macOS 控制器新增 Gesture 实验性后台手势输入方式",
+        "ProjectInterface V2 升级至 v2.12.1，支持 Custom 控制器及其 platforms 宿主平台声明与 Linux ExtImage / wlr_socket_path",
+        "完整适配任务与节点 Cancelled（6000）终态，避免外部停止时等待卡死或误判失败",
+      ],
+    },
+  },
   {
     version: "2.1.3",
     date: "2026-11-16",

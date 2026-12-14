@@ -126,6 +126,7 @@ export function isTerminalDebugNodeExecutionAttempt(
   attempt: DebugNodeExecutionAttempt,
 ): boolean {
   return (
+    attempt.phase === "cancelled" ||
     isSuccessfulDebugNodeExecutionAttempt(attempt) ||
     isFailedDebugNodeExecutionAttempt(attempt)
   );
@@ -302,6 +303,7 @@ function toAttempt({
         (event) =>
           event.phase === "succeeded" ||
           event.phase === "failed" ||
+          event.phase === "cancelled" ||
           event.phase === "completed",
       ) ?? lastEvent;
   const firstSeq = firstEvent.seq;

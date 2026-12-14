@@ -442,6 +442,49 @@ func assertDiagnosticCategory(
 	t.Fatalf("diagnostics do not contain %s: %+v", code, diagnostics)
 }
 
+func TestCheckSingleResourceLoadDiagnostics_ExpandsStructuredLoadErrors(t *testing.T) {
+	bundle := filepath.Join(t.TempDir(), "resource")
+	brokenFile := filepath.Join(bundle, "pipeline", "main.json")
+	resolution := mfw.ResourceBundleResolution{
+		InputPath:    bundle,
+		InputAbsPath: bundle,
+		ResolvedPath: bundle,
+	}
+	service := NewService(nil, "")
+	service.resourceBundleChecker = func(_ []string) (string, []mfw.ResourceBundleResolution, error) {
+		return "", []mfw.ResourceBundleResolution{resolution}, &mfw.ResourceLoadError{
+			Resolution: resolution,
+			Details: []mfw.ResourceLoadDetailError{
+				{
+					Code:    "node_reference_not_found",
+					File:    brokenFile,
+					Node:    "NodeA",
+					Pointer: "/NodeA/next",
+					Field:   "next",
+					Target:  "MissingNode",
+				},
+			},
+		}
+	}
+
+	result := service.checkSingleResourceLoadDiagnostics(resolution, []mfw.ResourceBundleResolution{resolution})
+	if len(result.diagnostics) != 1 {
+		t.Fatalf("diagnostic count = %d, want 1: %+v", len(result.diagnostics), result.diagnostics)
+	}
+	diag := result.diagnostics[0]
+	if diag.Code != "debug.resource.load_node_reference_not_found" {
+		t.Fatalf("code = %q, want debug.resource.load_node_reference_not_found", diag.Code)
+	}
+	if diag.SourcePath != brokenFile || diag.FieldPath != "next" {
+		t.Fatalf("unexpected location: source=%q field=%q", diag.SourcePath, diag.FieldPath)
+	}
+	if diag.Data["nodeName"] != "NodeA" || diag.Data["target"] != "MissingNode" {
+		t.Fatalf("unexpected diagnostic data: %+v", diag.Data)
+	}
+	assertDiagnosticCategory(t, result.diagnostics, diag.Code, resourceHealthCategoryLoading)
+	assertDiagnosticSuggestion(t, result.diagnostics, diag.Code)
+}
+
 func assertDiagnosticMissing(
 	t *testing.T,
 	diagnostics []protocol.Diagnostic,

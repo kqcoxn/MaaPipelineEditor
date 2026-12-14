@@ -127,7 +127,9 @@ func withinRoot(root, path string) error {
 func isFrameworkFile(name string) bool {
 	lower := strings.ToLower(filepath.Base(name))
 	ext := strings.ToLower(filepath.Ext(name))
-	return strings.HasPrefix(lower, "maafw.log") || strings.HasPrefix(lower, "maa.log") || strings.HasPrefix(lower, "custom.log") ||
+	return strings.HasPrefix(lower, "maafw.log") || strings.HasPrefix(lower, "maafw.bak.") ||
+		strings.HasPrefix(lower, "maa.log") || strings.HasPrefix(lower, "maa.bak.") ||
+		strings.HasPrefix(lower, "custom.log") || lower == "events.jsonl" || ext == ".jsonl" ||
 		strings.Contains("|.png|.jpg|.jpeg|.bmp|.gif|.webp|", "|"+ext+"|")
 }
 

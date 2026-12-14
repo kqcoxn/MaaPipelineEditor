@@ -53,6 +53,10 @@ func (s *Service) executeTasks(ctx context.Context, plans []*pi.RuntimePlan, pos
 			}
 			return ctx.Err()
 		}
+		if job.Status().Cancelled() {
+			s.update(func(state *State) { state.Items[index].Status = "stopped" })
+			return fmt.Errorf("任务已取消: %s", plan.TaskName)
+		}
 		if !job.Success() {
 			s.update(func(state *State) { state.Items[index].Status = "failed" })
 			return fmt.Errorf("任务执行失败: %s", plan.TaskName)

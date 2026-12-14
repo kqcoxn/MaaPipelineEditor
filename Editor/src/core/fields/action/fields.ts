@@ -13,6 +13,7 @@ export const actionFields: Record<string, FieldsType> = {
     params: [
       actionFieldSchema.clickTarget,
       actionFieldSchema.targetOffset,
+      actionFieldSchema.targetMethod,
       actionFieldSchema.contact,
       actionFieldSchema.pressure,
     ],
@@ -31,8 +32,10 @@ export const actionFields: Record<string, FieldsType> = {
     params: [
       actionFieldSchema.begin,
       actionFieldSchema.beginOffset,
+      actionFieldSchema.beginMethod,
       actionFieldSchema.end,
       actionFieldSchema.endOffset,
+      actionFieldSchema.endMethod,
       actionFieldSchema.swipeDuration,
       actionFieldSchema.endHold,
       actionFieldSchema.onlyHover,
@@ -45,6 +48,7 @@ export const actionFields: Record<string, FieldsType> = {
     params: [
       actionFieldSchema.scrollTarget,
       actionFieldSchema.scrollTargetOffset,
+      actionFieldSchema.targetMethod,
       actionFieldSchema.dx,
       actionFieldSchema.dy,
     ],
@@ -58,6 +62,7 @@ export const actionFields: Record<string, FieldsType> = {
     params: [
       actionFieldSchema.longPressTarget,
       actionFieldSchema.targetOffset,
+      actionFieldSchema.targetMethod,
       actionFieldSchema.longPressDuration,
       actionFieldSchema.contact,
       actionFieldSchema.pressure,
@@ -73,6 +78,7 @@ export const actionFields: Record<string, FieldsType> = {
       actionFieldSchema.contact,
       actionFieldSchema.touchTarget,
       actionFieldSchema.targetOffset,
+      actionFieldSchema.targetMethod,
       actionFieldSchema.pressure,
       actionFieldSchema.autoUp,
     ],
@@ -83,6 +89,7 @@ export const actionFields: Record<string, FieldsType> = {
       actionFieldSchema.contact,
       actionFieldSchema.touchTarget,
       actionFieldSchema.targetOffset,
+      actionFieldSchema.targetMethod,
       actionFieldSchema.pressure,
     ],
     desc: "移动触控点。字段含义与 TouchDown 一致，用于更新触点位置。",
@@ -114,6 +121,10 @@ export const actionFields: Record<string, FieldsType> = {
     params: [actionFieldSchema.package],
     desc: "启动 App 。",
   },
+  BindTarget: {
+    params: [actionFieldSchema.bindTargetWin32, actionFieldSchema.bindTimeout],
+    desc: "切换 Win32 控制器后续截图和输入使用的窗口或主显示器。配合空句柄 Win32 连接与 StartApp 可实现冷启动；切换前请结束已按下的 KeyDown / TouchDown。",
+  },
   StopApp: {
     params: [actionFieldSchema.stopPackage],
     desc: "关闭 App 。",
@@ -132,7 +143,7 @@ export const actionFields: Record<string, FieldsType> = {
   },
   Shell: {
     params: [actionFieldSchema.cmd, actionFieldSchema.shellTimeout],
-    desc: "在 ADB 设备上执行 shell 命令。",
+    desc: "在支持 shell 的控制器上执行 shell 命令（ADB、HarmonyOS 及实现 shell 的自定义控制器）。",
   },
   Screencap: {
     params: [

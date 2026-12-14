@@ -3,6 +3,11 @@ import { message } from "@/utils/ui/antdAppApi";
 
 import { BaseProtocol } from "./BaseProtocol";
 import type { LinuxControllerOptions } from "./linuxController";
+import type {
+  CustomControllerOptions,
+  HarmonyOSControllerOptions,
+  IPCControllerOptions,
+} from "./extraControllers";
 import type { IOSControllerOptions } from "./iosController";
 import type { LocalWebSocketServer } from "../server";
 import {
@@ -706,14 +711,14 @@ export class MFWProtocol extends BaseProtocol {
     keyboard_method?: string;
   }): boolean {
     const mfwStore = useMFWStore.getState();
-    const window = mfwStore.win32Windows.find((w) => w.hwnd === params.hwnd);
+    const window = params.hwnd ? mfwStore.win32Windows.find((w) => w.hwnd === params.hwnd) : undefined;
     return this.sendControllerConnection(
       "/etl/mfw/create_win32_controller",
       { type: "win32", params },
       window || {
         hwnd: params.hwnd,
         class_name: "",
-        window_name: `窗口 ${params.hwnd}`,
+        window_name: params.hwnd ? `窗口 ${params.hwnd}` : "延迟绑定（连接本机）",
         screencap_methods: [params.screencap_method],
         input_methods: [params.input_method],
       },
@@ -776,13 +781,14 @@ export class MFWProtocol extends BaseProtocol {
    * 创建 Linux 控制器
    */
   public createLinuxController(params: LinuxControllerOptions): boolean {
-    const path = params.socket_path.split("/");
-    const name = path[path.length - 1];
+    const socketPath = params.weston_socket_path || params.socket_path || "";
+    const parts = socketPath.split("/").filter(Boolean);
+    const name = parts[parts.length - 1] || params.screencap_method;
     return this.sendControllerConnection(
       "/etl/mfw/create_linux_controller",
       { type: "linux", params },
       {
-        socket_path: params.socket_path,
+        socket_path: socketPath,
         name: `Linux ${name}`,
       },
     );
@@ -838,7 +844,38 @@ export class MFWProtocol extends BaseProtocol {
       case "gamepad": return this.createGamepadController(request.params);
       case "linux": return this.createLinuxController(request.params);
       case "macos": return this.createMacosController(request.params);
+      case "harmonyos": return this.createHarmonyOSController(request.params);
+      case "ipc": return this.createIPCController(request.params);
+      case "custom": return this.createCustomController(request.params);
     }
+  }
+
+  public createHarmonyOSController(params: HarmonyOSControllerOptions): boolean {
+    const label = params.name?.trim() || params.serial.trim() || "HarmonyOS 设备";
+    return this.sendControllerConnection(
+      "/etl/mfw/create_harmonyos_controller",
+      { type: "harmonyos", params },
+      { hdc_path: params.hdc_path, serial: params.serial, name: label },
+    );
+  }
+
+  public createIPCController(params: IPCControllerOptions): boolean {
+    const label = params.name?.trim() || params.connection.trim() || "IPC 控制器";
+    return this.sendControllerConnection(
+      "/etl/mfw/create_ipc_controller",
+      { type: "ipc", params },
+      { connection: params.connection, name: label },
+    );
+  }
+
+  public createCustomController(params: CustomControllerOptions): boolean {
+    const parts = params.library_path.split(/[\\/]/).filter(Boolean);
+    const label = params.name?.trim() || parts[parts.length - 1] || "自定义控制器";
+    return this.sendControllerConnection(
+      "/etl/mfw/create_custom_controller",
+      { type: "custom", params },
+      { library_path: params.library_path, name: label },
+    );
   }
 
   /** 在用户主动断开时清除自动恢复目标。 */

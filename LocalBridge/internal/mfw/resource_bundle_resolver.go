@@ -250,7 +250,16 @@ func loadResolvedResourceBundle(res *maa.Resource, resolution ResourceBundleReso
 		restore()
 	}
 	if !loadJob.Success() {
-		return fmt.Errorf("资源加载失败 [%s]: %v", resolution.DisplayLabel(), loadJob.Status())
+		loadErr := &ResourceLoadError{
+			Resolution: resolution,
+			Status:     loadJob.Status(),
+		}
+		if resID := loadJob.ID(); resID != 0 {
+			if detail, detailErr := res.GetLoadDetail(resID); detailErr == nil && detail != nil {
+				loadErr.Details = parseResourceLoadDetailErrors(detail.Errors)
+			}
+		}
+		return loadErr
 	}
 	return nil
 }

@@ -1,6 +1,7 @@
 export interface LinuxControllerOptions {
   socket_path: string;
-  screencap_method: "Wlr" | "PipeWire";
+  weston_socket_path?: string;
+  screencap_method: "Wlr" | "ExtImage" | "PipeWire" | "Weston";
   input_method: "None" | "Wlr" | "UInput" | "Libei";
   use_win32_vk_code: boolean;
   pw_node_id?: number;
@@ -11,5 +12,5 @@ export interface LinuxControllerOptions {
 }
 
 export const defaultLinuxOptions: LinuxControllerOptions = {
-  socket_path: "", screencap_method: "Wlr", input_method: "Wlr", use_win32_vk_code: false,
+  socket_path: "", screencap_method: "ExtImage", input_method: "Wlr", use_win32_vk_code: false,
 };

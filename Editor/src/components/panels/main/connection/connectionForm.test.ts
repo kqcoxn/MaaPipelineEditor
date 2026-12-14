@@ -6,11 +6,17 @@ import { buildConnectionRequest, defaultConnectionForm, restoreConnectionForm } 
 export const connections: ControllerConnectionRequest[] = [
   { type: "adb", params: { adb_path: "adb.exe", address: "127.0.0.1:5555", config: "{}", name: "My phone", screencap_methods: ["Encode"], input_methods: ["Maatouch"] } },
   { type: "win32", params: { hwnd: "42", screencap_method: "FramePool", input_method: "SendMessageWithCursorPos", keyboard_method: "Seize" } },
+  { type: "win32", params: { hwnd: "", screencap_method: "DXGI_DesktopDup", input_method: "SendMessageWithCursorPos", keyboard_method: "SendMessage" } },
   { type: "playcover", params: { address: "127.0.0.1:1717", uuid: "game.app", name: "Game" } },
   { type: "gamepad", params: { hwnd: "42", gamepad_type: "DualShock4", screencap_method: "FramePool" } },
   { type: "macos", params: { window_id: "42", screencap_method: "ScreenCaptureKit", input_method: "PostToPid" } },
   { type: "ios", params: { udid: "iphone", connection: "WiFi", screencap_methods: ["ScreenshotService"], config: '{"wifi_address":"","shared_control":false,"max_fps":0}' } },
   { type: "linux", params: { socket_path: "", screencap_method: "PipeWire", input_method: "UInput", pw_node_id: 123, use_win32_vk_code: true, uinput_path: "/dev/uinput", uinput_screen_width: 1920, uinput_screen_height: 1080 } },
+  { type: "linux", params: { socket_path: "/run/user/1000/wayland-0", screencap_method: "ExtImage", input_method: "Wlr", use_win32_vk_code: false } },
+  { type: "linux", params: { socket_path: "", weston_socket_path: "/run/user/1000/weston-0", screencap_method: "Weston", input_method: "None", use_win32_vk_code: false } },
+  { type: "harmonyos", params: { hdc_path: "hdc", serial: "127.0.0.1:5555", screencap_methods: ["SnapshotDisplayAndRecv", "ScreenCap"], input_methods: ["HdcShell"], config: "{}" } },
+  { type: "ipc", params: { connection: "ipc://child-session-1", name: "Child Session" } },
+  { type: "custom", params: { library_path: "/opt/controllers/libdemo.so", config: '{"port":"COM3"}', name: "Demo" } },
 ];
 
 describe("controller connection form", () => {
@@ -55,7 +61,7 @@ describe("controller connection form", () => {
   it("prevents submitting incomplete method selections before disconnecting", () => {
     const adb = restoreConnectionForm(defaultConnectionForm("adb"), connections[0]);
     expect(buildConnectionRequest({ ...adb, customInput: [] })).toBeNull();
-    const linux = restoreConnectionForm(defaultConnectionForm("linux"), connections[6]);
+    const linux = restoreConnectionForm(defaultConnectionForm("linux"), connections.find(c => c.type === "linux")!);
     expect(buildConnectionRequest({ ...linux, linuxOptions: { ...linux.linuxOptions, pw_node_id: undefined } })).toBeNull();
   });
 });

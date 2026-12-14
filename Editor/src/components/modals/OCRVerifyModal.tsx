@@ -89,6 +89,7 @@ export const OCRVerifyModal = memo(({ open, onClose, initialParams, initialExpec
       if (!roiResolved) throw new Error("ROI 引用了其他节点，请框选验证区域或输入坐标。");
       if (initialParams.color_filter) throw new Error("color_filter 依赖其他节点，请使用节点的识别测试功能。");
       if (initialParams.model) throw new Error("自定义 OCR 模型需要项目资源，请使用节点的识别测试功能。");
+      if (initialParams.engine && initialParams.engine !== "Default") throw new Error(`${initialParams.engine} 需要对应运行时配置，请使用节点的识别测试功能。`);
       const replacements: unknown = replace;
       const pair = (value: unknown): boolean => Array.isArray(value) && value.length === 2 && value.every(item => typeof item === "string");
       if (!pair(replacements) && !(Array.isArray(replacements) && replacements.every(pair))) {
@@ -106,6 +107,7 @@ export const OCRVerifyModal = memo(({ open, onClose, initialParams, initialExpec
         params: {
           expected, threshold, only_rec: onlyRec, order_by: orderBy, index,
           replace: replacements,
+          ...(initialParams.condition ? { condition: initialParams.condition } : {}),
           ...(initialParams.roi_offset ? { roi_offset: initialParams.roi_offset } : {}),
         },
       });
@@ -121,14 +123,14 @@ export const OCRVerifyModal = memo(({ open, onClose, initialParams, initialExpec
     boundedLayout
     previewFooter={<OCRVerificationResults result={result} busy={busy} screenshot={screenshot} />}
     extraButtons={<Button type="primary" icon={<ThunderboltOutlined />} loading={busy}
-      disabled={!expectedValid || !screenshot || !roiResolved || !!initialParams.model || !!initialParams.color_filter}
+      disabled={!expectedValid || !screenshot || !roiResolved || !!initialParams.model || !!initialParams.color_filter || (!!initialParams.engine && initialParams.engine !== "Default")}
       onClick={verify}>开始验证</Button>}
     confirmText="关闭" onConfirm={onClose} renderCanvas={renderCanvas}
     onScreenshotChange={changeScreenshot} onReset={invalidate}>
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <p className={styles.hint}>使用自带 OCR 模型，调参仅用于本次验证。</p>
       {!roiResolved && <Alert type="warning" showIcon title="当前 ROI 引用了其他节点，请先框选验证区域或输入坐标。" />}
-      {!!(initialParams.model || initialParams.color_filter) && <Alert type="warning" showIcon title="当前节点使用自定义模型或 color_filter，请使用节点的识别测试功能加载项目资源。" />}
+      {!!(initialParams.model || initialParams.color_filter || (initialParams.engine && initialParams.engine !== "Default")) && <Alert type="warning" showIcon title="当前节点使用自定义模型、color_filter 或非默认 OCR 引擎，请使用节点的识别测试功能加载项目资源。" />}
       <label style={fieldStyle}>
         <span>期望文字 expected</span>
         <RegexTags value={expected} options={expectedOptions} onValidityChange={setExpectedValid}

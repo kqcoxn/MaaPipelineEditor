@@ -29,6 +29,7 @@ export interface DebugRecognitionDetailSummary {
   rawImageRef?: string;
   drawImageRefs: string[];
   screenshotRef?: string;
+  imageStatus?: string;
   combinedResultCount?: number;
   combinedResult?: unknown[];
   resultGroups: DebugRecognitionResultGroup[];
@@ -55,6 +56,7 @@ export interface DebugActionDetailSummary {
   box?: unknown;
   detail?: unknown;
   detailJson?: unknown;
+  pipeline?: unknown;
 }
 
 export function summarizeRecognitionArtifactPayload(
@@ -87,6 +89,7 @@ export function summarizeRecognitionDetail(
     rawImageRef: readString(value.rawImageRef),
     drawImageRefs: uniqueStrings(readStringArray(value.drawImageRefs)),
     screenshotRef: readString(value.screenshotRef),
+    imageStatus: readString(value.imageStatus),
     combinedResultCount: combinedResult?.length,
     combinedResult,
     resultGroups: readRecognitionResultGroups(value.detail),
@@ -105,7 +108,27 @@ export function summarizeActionDetail(
     box: value.box,
     detail: value.detail,
     detailJson: value.detailJson,
+    pipeline: value.pipeline,
   };
+}
+
+export function formatRecognitionImageStatus(status?: string): string | undefined {
+  switch (status) {
+    case "available":
+      return "图像可用";
+    case "not_captured":
+      return "未采集图像";
+    case "disabled":
+      return "图像缓存已禁用";
+    case "budget_exceeded":
+      return "图像超出字节缓存上限";
+    case "evicted":
+      return "图像已因缓存上限被淘汰";
+    case "unavailable":
+      return "图像不可用";
+    default:
+      return status;
+  }
 }
 
 export function recognitionDetailImageRefs(

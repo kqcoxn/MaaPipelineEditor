@@ -53,9 +53,20 @@ func TestQueueCancellationWaitsForStopAndSkipsNextTask(t *testing.T) {
 	defer cancel()
 	count, stops := 0, 0
 	job := &fakeJob{maa.StatusRunning}
-	err := s.executeTasks(ctx, plans, func(*pi.RuntimePlan) (taskJob, error) { count++; cancel(); return job, nil }, func() { stops++; job.status = maa.StatusFailure })
+	err := s.executeTasks(ctx, plans, func(*pi.RuntimePlan) (taskJob, error) { count++; cancel(); return job, nil }, func() { stops++; job.status = maa.StatusCancelled })
 	if err != context.Canceled || count != 1 || stops != 1 {
 		t.Fatalf("%v count=%d stops=%d", err, count, stops)
+	}
+}
+func TestQueueExternalCancelledJobStopsWithoutRunningNextTask(t *testing.T) {
+	s, plans := queueFixture()
+	count := 0
+	err := s.executeTasks(context.Background(), plans, func(*pi.RuntimePlan) (taskJob, error) {
+		count++
+		return &fakeJob{maa.StatusCancelled}, nil
+	}, func() {})
+	if err == nil || count != 1 || s.Snapshot().Items[0].Status != "stopped" {
+		t.Fatalf("expected stopped item on cancelled status, got err=%v count=%d item=%+v", err, count, s.Snapshot().Items[0])
 	}
 }
 func TestQueueStopRacingWithCompletedJobDoesNotStartNextTask(t *testing.T) {

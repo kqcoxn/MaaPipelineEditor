@@ -122,9 +122,11 @@ type PipelineOverride struct {
 }
 
 type ArtifactPolicy struct {
-	IncludeRawImage     bool `json:"includeRawImage"`
-	IncludeDrawImage    bool `json:"includeDrawImage"`
-	IncludeActionDetail bool `json:"includeActionDetail"`
+	IncludeRawImage     bool   `json:"includeRawImage"`
+	IncludeDrawImage    bool   `json:"includeDrawImage"`
+	IncludeActionDetail bool   `json:"includeActionDetail"`
+	CaptureConfig       bool   `json:"captureConfig,omitempty"`
+	ImageCacheBytes     uint64 `json:"imageCacheBytes,omitempty"`
 }
 
 type RunInput struct {

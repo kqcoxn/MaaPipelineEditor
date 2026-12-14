@@ -23,6 +23,9 @@ export type DeviceType =
   | "gamepad"
   | "linux"
   | "macos"
+  | "harmonyos"
+  | "ipc"
+  | "custom"
   | null;
 
 /**
@@ -106,6 +109,22 @@ export interface GamepadDevice {
   name: string; // 显示名称
 }
 
+export interface HarmonyOSDevice {
+  hdc_path: string;
+  serial: string;
+  name: string;
+}
+
+export interface IPCDevice {
+  connection: string;
+  name: string;
+}
+
+export interface CustomControllerDevice {
+  library_path: string;
+  name: string;
+}
+
 /**
  * 设备信息
  */
@@ -117,6 +136,9 @@ export type DeviceInfo =
   | Partial<GamepadDevice>
   | Partial<LinuxCompositor>
   | Partial<MacOSDevice>
+  | Partial<HarmonyOSDevice>
+  | Partial<IPCDevice>
+  | Partial<CustomControllerDevice>
   | null;
 
 /**

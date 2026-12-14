@@ -41,6 +41,8 @@ func DefaultCapabilityManifest() protocol.CapabilityManifest {
 			"trace-replay",
 			"performance-summary",
 			"agent-run-profile",
+			"capture-config",
+			"node-transition",
 		},
 		Maa: protocol.MaaInfo{
 			MFWVersion: "unknown",
@@ -48,6 +50,9 @@ func DefaultCapabilityManifest() protocol.CapabilityManifest {
 				"ios",
 				"adb",
 				"win32",
+				"harmonyos",
+				"ipc",
+				"custom",
 				"dbg",
 			},
 			UnavailableControllers: []protocol.UnavailableController{
@@ -65,9 +70,11 @@ func DefaultCapabilityManifest() protocol.CapabilityManifest {
 				"PostRecognition",
 				"PostAction",
 				"PostStop",
+				"GetRecognitionImageStatus",
 			},
 			SupportedResourceAPIs: []string{
 				"PostBundle",
+				"GetLoadDetail",
 				"OverridePipeline",
 				"OverrideNext",
 				"OverrideImage",

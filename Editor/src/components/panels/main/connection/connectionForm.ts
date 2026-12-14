@@ -3,10 +3,28 @@ import type { ControllerConnectionRequest } from "@/services/protocols/controlle
 import { defaultLinuxOptions, type LinuxControllerOptions } from "@/services/protocols/linuxController";
 import { MACOS_DEFAULT_METHODS } from "./utils";
 import { iosConfigError, type IOSControllerOptions } from "@/services/protocols/iosController";
+import {
+  defaultCustomOptions,
+  defaultHarmonyOSOptions,
+  defaultIPCOptions,
+  jsonObjectConfigError,
+  type CustomControllerOptions,
+  type HarmonyOSControllerOptions,
+  type IPCControllerOptions,
+} from "@/services/protocols/extraControllers";
 
 export type ControllerTab = ControllerConnectionRequest["type"];
 export const ADB_DEFAULT_SCREENCAP_METHODS = ["EncodeToFileAndPull", "Encode", "RawWithGzip", "MinicapDirect", "MinicapStream", "EmulatorExtras"];
 export const ADB_DEFAULT_INPUT_METHODS = ["AdbShell", "MinitouchAndAdbKey", "Maatouch", "EmulatorExtras"];
+export const WIN32_DEFAULT_SCREENCAP_METHODS = ["FramePool", "DXGI_DesktopDup", "DXGI_DesktopDup_Window", "PrintWindow", "ScreenDC", "GDI"];
+export const WIN32_DEFAULT_INPUT_METHODS = ["SendMessageWithCursorPos", "SendMessage", "PostMessageWithCursorPos", "PostMessage", "Seize", "LegacyEvent", "AnchoredTouch", "Interception"];
+export const WIN32_DEFERRED_WINDOW: Win32Window = {
+  hwnd: "",
+  class_name: "",
+  window_name: "延迟绑定（连接本机）",
+  screencap_methods: WIN32_DEFAULT_SCREENCAP_METHODS,
+  input_methods: WIN32_DEFAULT_INPUT_METHODS,
+};
 
 export interface ConnectionForm {
   activeTab: ControllerTab;
@@ -29,6 +47,9 @@ export interface ConnectionForm {
   macosInput: string;
   linuxOptions: LinuxControllerOptions;
   linuxUseWin32VkCode: boolean;
+  harmonyos: HarmonyOSControllerOptions;
+  ipc: IPCControllerOptions;
+  customController: CustomControllerOptions;
   customScreencap: string | string[] | undefined;
   customInput: string | string[] | undefined;
   customKeyboard: string;
@@ -42,7 +63,8 @@ export function defaultConnectionForm(activeTab: ControllerTab): ConnectionForm 
     playCoverAddress: "", playCoverUUID: "", playCoverName: "", gamepadType: "Xbox360",
     gamepadHwnd: "", gamepadScreencap: "", macosScreencap: MACOS_DEFAULT_METHODS.screencap[0],
     macosInput: MACOS_DEFAULT_METHODS.input[0], linuxOptions: defaultLinuxOptions,
-    linuxUseWin32VkCode: true, customScreencap: undefined, customInput: undefined, customKeyboard: "SendMessage",
+    linuxUseWin32VkCode: true, harmonyos: defaultHarmonyOSOptions, ipc: defaultIPCOptions, customController: defaultCustomOptions,
+    customScreencap: undefined, customInput: undefined, customKeyboard: "SendMessage",
   };
 }
 
@@ -64,9 +86,11 @@ export function restoreConnectionForm(form: ConnectionForm, request: ControllerC
     case "win32": {
       const p = request.params;
       const info = request.deviceInfo as Partial<Win32Window> | undefined;
+      const deferred = p.hwnd === "";
       return { ...next, selectedWin32Window: { hwnd: p.hwnd, class_name: info?.class_name || "",
-        window_name: info?.window_name || p.hwnd, screencap_methods: info?.screencap_methods || [p.screencap_method],
-        input_methods: Array.from(new Set([...(info?.input_methods || []), p.input_method, p.keyboard_method || "SendMessage"])) },
+        window_name: info?.window_name || (deferred ? WIN32_DEFERRED_WINDOW.window_name : p.hwnd),
+        screencap_methods: info?.screencap_methods || (deferred ? WIN32_DEFAULT_SCREENCAP_METHODS : [p.screencap_method]),
+        input_methods: Array.from(new Set([...(info?.input_methods || (deferred ? WIN32_DEFAULT_INPUT_METHODS : [])), p.input_method, p.keyboard_method || "SendMessage"])) },
         customScreencap: p.screencap_method, customInput: p.input_method, customKeyboard: p.keyboard_method || "SendMessage" };
     }
     case "macos": {
@@ -78,7 +102,10 @@ export function restoreConnectionForm(form: ConnectionForm, request: ControllerC
     }
     case "playcover": return { ...next, playCoverAddress: request.params.address, playCoverUUID: request.params.uuid, playCoverName: request.params.name || "PlayCover Device" };
     case "gamepad": return { ...next, gamepadType: request.params.gamepad_type, gamepadHwnd: request.params.hwnd || "", gamepadScreencap: request.params.screencap_method || "" };
-    case "linux": return { ...next, linuxOptions: request.params, linuxSocketPath: request.params.socket_path, selectedLinuxSocket: null, linuxUseWin32VkCode: request.params.use_win32_vk_code };
+    case "linux": return { ...next, linuxOptions: request.params, linuxSocketPath: request.params.weston_socket_path || request.params.socket_path, selectedLinuxSocket: null, linuxUseWin32VkCode: request.params.use_win32_vk_code };
+    case "harmonyos": return { ...next, harmonyos: { ...request.params } };
+    case "ipc": return { ...next, ipc: { ...request.params } };
+    case "custom": return { ...next, customController: { ...request.params } };
   }
 }
 
@@ -118,11 +145,61 @@ export function buildConnectionRequest(f: ConnectionForm): ControllerConnectionR
     case "gamepad": return { type: "gamepad", params: { hwnd: f.gamepadHwnd.trim() || undefined, gamepad_type: f.gamepadType, screencap_method: f.gamepadScreencap || undefined } };
     case "macos": return f.selectedWin32Window && f.macosScreencap && f.macosInput ? { type: "macos", params: { window_id: f.selectedWin32Window.hwnd, screencap_method: f.macosScreencap, input_method: f.macosInput } } : null;
     case "linux": {
-      const p = { ...f.linuxOptions, socket_path: f.linuxSocketPath.trim() || f.selectedLinuxSocket?.socket_path || "", use_win32_vk_code: f.linuxUseWin32VkCode };
-      if ((p.screencap_method === "Wlr" || p.input_method === "Wlr") && !p.socket_path) return null;
+      const resolvedSocket = f.linuxSocketPath.trim() || f.selectedLinuxSocket?.socket_path || "";
+      const p: LinuxControllerOptions = {
+        ...f.linuxOptions,
+        socket_path: f.linuxOptions.screencap_method === "Weston" && f.linuxOptions.input_method !== "Wlr" ? "" : resolvedSocket,
+        use_win32_vk_code: f.linuxUseWin32VkCode,
+      };
+      if (p.screencap_method === "Weston") {
+        p.weston_socket_path = resolvedSocket;
+      } else {
+        delete p.weston_socket_path;
+      }
+      if ((p.screencap_method === "Wlr" || p.screencap_method === "ExtImage" || p.input_method === "Wlr") && !p.socket_path) return null;
+      if (p.screencap_method === "Weston" && !p.weston_socket_path) return null;
       if (p.screencap_method === "PipeWire" && !p.pw_node_id) return null;
       if (p.input_method === "Libei" && !p.eis_socket_path?.trim()) return null;
       return { type: "linux", params: p };
+    }
+    case "harmonyos": {
+      if (f.harmonyos.hdc_path.includes("\0") || f.harmonyos.serial.includes("\0")) return null;
+      if (!f.harmonyos.screencap_methods.length || !f.harmonyos.input_methods.length) return null;
+      if (jsonObjectConfigError(f.harmonyos.config)) return null;
+      return {
+        type: "harmonyos",
+        params: {
+          ...f.harmonyos,
+          hdc_path: f.harmonyos.hdc_path.trim() || "hdc",
+          serial: f.harmonyos.serial.trim(),
+          config: f.harmonyos.config.trim() ? f.harmonyos.config : "{}",
+          ...(f.harmonyos.name?.trim() ? { name: f.harmonyos.name.trim() } : {}),
+        },
+      };
+    }
+    case "ipc": {
+      const connection = f.ipc.connection.trim();
+      if (!connection || connection.includes("\0")) return null;
+      return {
+        type: "ipc",
+        params: {
+          connection,
+          ...(f.ipc.name?.trim() ? { name: f.ipc.name.trim() } : {}),
+        },
+      };
+    }
+    case "custom": {
+      const library_path = f.customController.library_path.trim();
+      if (!library_path || library_path.includes("\0")) return null;
+      if (jsonObjectConfigError(f.customController.config)) return null;
+      return {
+        type: "custom",
+        params: {
+          library_path,
+          config: f.customController.config.trim() ? f.customController.config : "{}",
+          ...(f.customController.name?.trim() ? { name: f.customController.name.trim() } : {}),
+        },
+      };
     }
   }
 }

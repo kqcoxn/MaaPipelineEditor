@@ -5,6 +5,7 @@ export { PlayCoverForm } from "./PlayCoverForm";
 export { GamepadForm } from "./GamepadForm";
 export { LinuxForm } from "./LinuxForm";
 export { MacOSForm } from "./MacOSForm";
+export { HarmonyOSForm, IPCForm, CustomForm } from "./ExtraControllerForms";
 export { MethodConfig } from "./MethodConfig";
 export { VirtualDisplaySelect } from "./VirtualDisplaySelect";
 export { detectPlatform, PLATFORM_TABS, MACOS_DEFAULT_METHODS } from "./utils";

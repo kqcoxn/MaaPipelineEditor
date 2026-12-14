@@ -65,7 +65,8 @@ func TestArchiveIncludesAllDiagnosticSourcesAndOfflineSnapshot(t *testing.T) {
 	put(t, logs, "vision.log", "unrelated log")
 	put(t, logs, "on_error.log", "error text log")
 	for name, content := range map[string]string{
-		"maafw.log": "framework content", "maafw.log.1": "history", "custom.log": "agent",
+		"maafw.log": "framework content", "maafw.log.1": "history", "maafw.bak.20261210.log.gz": "compressed backup", "custom.log": "agent",
+		"trace/session-1/events.jsonl": `{"event":"Tasker.Task.Starting"}`,
 		"vision/frame.webp": "recognition image", "vision/nested/result.json": "recognition details",
 		"on_error/failed.png": "failure image", "vision-cache/keep.png": "other image",
 	} {
@@ -101,7 +102,8 @@ func TestArchiveIncludesAllDiagnosticSourcesAndOfflineSnapshot(t *testing.T) {
 		files := unpack(t, data)
 		for name, content := range map[string]string{
 			"localbridge/lb.log": "backend content", "localbridge/vision.log": "unrelated log",
-			"debug/maafw.log": "framework content", "debug/maafw.log.1": "history", "debug/custom.log": "agent",
+			"debug/maafw.log": "framework content", "debug/maafw.log.1": "history", "debug/maafw.bak.20261210.log.gz": "compressed backup", "debug/custom.log": "agent",
+			"debug/trace/session-1/events.jsonl": `{"event":"Tasker.Task.Starting"}`,
 			"localbridge/on_error.log": "error text log", "debug/vision-cache/keep.png": "other image",
 			"desktop/launcher.log": "launcher content", "desktop/mpelb.previous.log": "previous output",
 			"mpe/open-files/disk/resource/pipeline/main.json": `{"Entry": {}}`,

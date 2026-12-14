@@ -29,6 +29,13 @@ export const actionFieldSchema: Record<string, FieldType> = {
     default: [0, 0, 0, 0],
     desc: "在 target 的基础上额外移动再作为点击目标，四个值分别相加。可选，默认 [0, 0, 0, 0] 。",
   },
+  targetMethod: {
+    key: "target_method",
+    type: FieldTypeEnum.String,
+    options: ["Gaussian", "Uniform", "UniformInset", "Center"],
+    default: "Gaussian",
+    desc: "应用偏移后在目标矩形内取点的方法。可选，默认 Gaussian。Gaussian：中心概率更高的高斯随机点；Uniform：矩形内均匀随机；UniformInset：四周各内缩 1/4 后均匀随机（避开边缘）；Center：固定取中心像素。",
+  },
 
   // 长按相关
   longPressTarget: {
@@ -69,6 +76,13 @@ export const actionFieldSchema: Record<string, FieldType> = {
     default: [0, 0, 0, 0],
     desc: "在 begin 的基础上额外移动再作为起点，四个值分别相加。可选，默认 [0, 0, 0, 0] 。",
   },
+  beginMethod: {
+    key: "begin_method",
+    type: FieldTypeEnum.String,
+    options: ["Gaussian", "Uniform", "UniformInset", "Center"],
+    default: "Gaussian",
+    desc: "应用 begin_offset 后在滑动起点矩形内取点的方法。可选，默认 Gaussian。取值与规则同 target_method（Gaussian | Uniform | UniformInset | Center）。",
+  },
   end: {
     key: "end",
     type: [
@@ -79,13 +93,20 @@ export const actionFieldSchema: Record<string, FieldType> = {
       FieldTypeEnum.String,
     ],
     default: [[0, 0, 0, 0]],
-    desc: "滑动终点。可选，默认 true 。true: 目标为本节点中刚刚识别到的位置（即自身）。string: 填写节点名，目标为之前执行过的某节点识别到的位置。array<int, 2>: 固定坐标点 [x, y]。array<int, 4>: 固定坐标区域 [x, y, w, h]，会在矩形内随机选取一点（越靠近中心概率越高，边概率相对较低），若希望全屏可设为 [0, 0, 0, 0] 。v4.5.x 版本新增支持 list，可用于添加滑动途径点！相较多次 swipe 的区别是多个 end 之间不会抬手，即一次折线滑动。",
+    desc: "滑动终点。可选，默认 true 。支持非空终点列表（v4.5.x+），触点按顺序经过各个途经点且途中保持按下。",
   },
   endOffset: {
     key: "end_offset",
     type: [FieldTypeEnum.XYWHList, FieldTypeEnum.XYWH],
     default: [[0, 0, 0, 0]],
-    desc: "在 end 的基础上额外移动再作为起点，四个值分别相加。可选，默认 [0, 0, 0, 0] 。",
+    desc: "在 end 的基础上额外移动再作为终点，四个值分别相加。可选，默认 [0, 0, 0, 0] 。",
+  },
+  endMethod: {
+    key: "end_method",
+    type: FieldTypeEnum.String,
+    options: ["Gaussian", "Uniform", "UniformInset", "Center"],
+    default: "Gaussian",
+    desc: "应用 end_offset 后在所有途经点和终点矩形内统一使用的取点方法。可选，默认 Gaussian。取值与规则同 target_method（Gaussian | Uniform | UniformInset | Center）。",
   },
   swipeDuration: {
     key: "duration",
@@ -101,7 +122,7 @@ export const actionFieldSchema: Record<string, FieldType> = {
     type: [FieldTypeEnum.IntList, FieldTypeEnum.Int],
     default: [200],
     step: 100,
-    desc: "滑动到终点后，额外等待一定时间再抬起，单位 ms。可选，默认 0。",
+    desc: "到达每段终点后等待的毫秒数，等待结束后继续移动或抬起。列表较短时，后续终点沿用最后一项。可选，默认 0。",
   },
   onlyHover: {
     key: "only_hover",
@@ -143,7 +164,7 @@ export const actionFieldSchema: Record<string, FieldType> = {
     type: FieldTypeEnum.ObjectList,
     required: true,
     default: [{}],
-    desc: "多个滑动的数组。必选。swipes: list<object,> 多个滑动的数组。必选。 数组元素顺序没有影响，只基于 starting 确定顺序。 starting: uint 滑动起始时间，单位毫秒。可选，默认 0 。 MultiSwipe 额外字段，该滑动会在本 action 中第 starting 毫秒才开始。 begin: true | string | array<int, 2> | array<int, 4> 滑动起点。可选，默认 true 。值同 swipe-end。 begin_offset: array<int, 4> 在 begin 的基础上额外移动再作为起点，四个值分别相加。可选，默认 [0, 0, 0, 0] 。 end: true | string | array<int, 2> | array<int, 4> | list<true | string | array<int, 2> | array<int, 4>> 滑动终点。可选，默认 true 。值同 swipe-end。 💡 v4.5.x 版本新增支持 list，可用于添加滑动途径点！相较多次 swipe 的区别是多个 end 之间不会抬手，即一次折线滑动。 end_offset: array<int, 4> | list<array<int, 4>> 在 end 的基础上额外移动再作为终点，四个值分别相加。可选，默认 [0, 0, 0, 0] 。 duration: uint | list<uint,> 滑动持续时间，单位毫秒。可选，默认 200 。 end_hold: uint | list<uint,> 滑动到终点后，额外等待一定时间再抬起，单位 ms。可选，默认 0。 only_hover: bool 仅鼠标悬停移动，无按下/抬起动作。可选，默认 false。 contact: uint 触点编号，用于区分不同的触控点。可选，默认 0 。 Adb 控制器：表示手指编号（0 为第一根手指，1 为第二根手指，以此类推）；iOS 真机支持 0..4 五个触点。Win32 控制器：表示鼠标按键编号（0 为左键，1 为右键，2 为中键，3 为 XBUTTON1，4 为 XBUTTON2） 注意：在 MultiSwipe 中，如果 contact 为 0，将使用该滑动在数组中的索引作为触点编号。",
+    desc: "多个滑动的数组。必选。每条滑动按 starting 指定时间开始；使用同一触点编号的路径时段（含各段 end_hold）必须互不重叠。子项支持 starting、begin、begin_offset、begin_method、end、end_offset、end_method、duration、end_hold、only_hover、contact、pressure。若 contact 为 0，默认使用数组索引作为触点编号。",
   },
 
   // 触控相关
@@ -207,7 +228,42 @@ export const actionFieldSchema: Record<string, FieldType> = {
     desc: "要输入的文本，部分控制器仅支持 ASCII。必选。iOS 仅接受美式键盘 ASCII、Tab 和换行；含中文等不支持的字符时整体失败，不通过剪贴板输入。",
   },
 
-  // 应用相关
+  // 应用与目标绑定相关
+  bindTargetWin32: {
+    key: "win32",
+    type: FieldTypeEnum.Any,
+    default: { method: "Window", window_regex: "" },
+    desc: "Win32 绑定目标配置对象。method 默认 Window（需至少填写 class_regex 或 window_regex 之一，仅当唯一窗口匹配时绑定）；method 为 Desktop 时绑定主显示器并忽略窗口正则。",
+    params: [
+      {
+        key: "method",
+        type: FieldTypeEnum.String,
+        options: ["Window", "Desktop"],
+        default: "Window",
+        desc: "绑定方式。Window 按正则表达式查找顶层可见窗口；Desktop 绑定主显示器并忽略窗口筛选条件。",
+      },
+      {
+        key: "class_regex",
+        type: FieldTypeEnum.String,
+        default: "",
+        desc: "用于匹配顶层可见窗口类名的正则表达式。",
+      },
+      {
+        key: "window_regex",
+        type: FieldTypeEnum.String,
+        default: "",
+        desc: "用于匹配顶层可见窗口标题的正则表达式。",
+      },
+    ],
+  },
+  bindTimeout: {
+    key: "bind_timeout",
+    unit: "ms",
+    type: FieldTypeEnum.Int,
+    default: 20000,
+    step: 1000,
+    desc: "等待目标窗口出现的最长毫秒数。可选，默认 20000；填 0 表示只查找一次。",
+  },
   package: {
     key: "package",
     type: FieldTypeEnum.String,
@@ -247,7 +303,7 @@ export const actionFieldSchema: Record<string, FieldType> = {
     type: FieldTypeEnum.String,
     required: true,
     default: "",
-    desc: "要执行的 shell 命令。必选。 例如 getprop ro.build.version.sdk 或 settings put global animator_duration_scale 0。",
+    desc: "要执行的 shell 命令。必选。对 ADB、HarmonyOS 控制器以及实现了 shell 的自定义控制器有效。例如 getprop ro.build.version.sdk。",
   },
   shellTimeout: {
     key: "shell_timeout",
@@ -256,7 +312,7 @@ export const actionFieldSchema: Record<string, FieldType> = {
     type: FieldTypeEnum.Int,
     default: 20000,
     step: 1000,
-    desc: "命令执行超时时间，毫秒。可选，默认 20000（20 秒）。 设置为 -1 表示无限等待，永不超时。（注意：此动作仅对 ADB 控制器有效。命令输出可以通过 MaaTaskerGetActionDetail 在动作详情中获取。）",
+    desc: "命令执行超时时间，毫秒。可选，默认 20000（20 秒）。设置为 -1 表示无限等待，永不超时。命令输出可以通过 MaaTaskerGetActionDetail 在动作详情中获取。",
   },
 
   // Screencap 截图相关
@@ -323,8 +379,10 @@ export const swipeFieldSchemaKeyList = [
   "starting",
   "begin",
   "begin_offset",
+  "begin_method",
   "end",
   "end_offset",
+  "end_method",
   "duration",
   "end_hold",
   "only_hover",

@@ -67,7 +67,9 @@ export const LinuxForm = memo(
       <div style={{ padding: "16px 24px" }}>
         <Space orientation="vertical" style={{ width: "100%", marginBottom: 16 }}>
           <Text>截图方式</Text>
-          <Select aria-label="Linux 截图方式" style={{ width: "100%" }} value={options.screencap_method} onChange={(value) => onOptionsChange({ ...options, screencap_method: value })} options={[{value:"Wlr",label:"Wlr"},{value:"PipeWire",label:"PipeWire daemon 节点"}]} />
+          <Select aria-label="Linux 截图方式" style={{ width: "100%" }} value={options.screencap_method} onChange={(value) => onOptionsChange({ ...options, screencap_method: value })} options={[{value:"ExtImage",label:"ExtImage（ext-image-copy-capture-v1，推荐）"},{value:"Wlr",label:"Wlr（wlr-screencopy，已弃用）"},{value:"PipeWire",label:"PipeWire daemon 节点"},{value:"Weston",label:"Weston（weston_capture_v1）"}]} />
+          {options.screencap_method === "Wlr" && <Alert type="warning" showIcon title="wlr-screencopy 协议已被 wlroots 上游弃用，建议迁移至 ExtImage。" />}
+          {options.screencap_method === "Weston" && <Text type="secondary">Weston 会将下方选择或输入的 Wayland Socket 作为 weston_socket_path 连接。</Text>}
           <Text>输入方式</Text>
           <Select aria-label="Linux 输入方式" style={{ width: "100%" }} value={options.input_method} onChange={(value) => onOptionsChange({ ...options, input_method: value })} options={["None","Wlr","UInput","Libei"].map((value) => ({value,label:value}))} />
           {options.screencap_method === "PipeWire" && <><Text>PipeWire 节点 ID</Text><InputNumber aria-label="PipeWire 节点 ID" min={1} max={4294967295} precision={0} value={options.pw_node_id} onChange={(value) => onOptionsChange({...options,pw_node_id:value ?? undefined})} /><Text type="secondary">填写 gamescope 等会话 daemon 的节点 ID。桌面 portal 捕获需要在 LocalBridge 内建立授权会话，当前不提供。</Text></>}

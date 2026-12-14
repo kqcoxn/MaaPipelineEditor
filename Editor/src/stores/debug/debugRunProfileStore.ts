@@ -91,6 +91,7 @@ const defaultArtifactPolicy: DebugArtifactPolicy = {
   includeRawImage: true,
   includeDrawImage: true,
   includeActionDetail: true,
+  captureConfig: false,
 };
 
 function createDefaultProfile(id = "default", name = "默认调试配置"): DebugRunProfile {
@@ -230,7 +231,14 @@ export function isDebugEntryAvailable(
 
 function resolveControllerType(): DebugRunProfile["controller"]["type"] {
   const controllerType = useMFWStore.getState().controllerType;
-  if (controllerType === "adb" || controllerType === "ios" || controllerType === "win32") {
+  if (
+    controllerType === "adb" ||
+    controllerType === "ios" ||
+    controllerType === "win32" ||
+    controllerType === "harmonyos" ||
+    controllerType === "ipc" ||
+    controllerType === "custom"
+  ) {
     return controllerType;
   }
   return "adb";
@@ -684,6 +692,9 @@ function isControllerType(
     value === "ios" ||
     value === "adb" ||
     value === "win32" ||
+    value === "harmonyos" ||
+    value === "ipc" ||
+    value === "custom" ||
     value === "dbg" ||
     value === "replay" ||
     value === "record"

@@ -3,6 +3,7 @@ package diagnostics
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -169,19 +170,7 @@ func (s *Service) checkSingleResourceLoadDiagnostics(
 	}
 	hash, checkedResolutions, err := checker(paths)
 	if err != nil {
-		diagnostics := []protocol.Diagnostic{withResourceHealthMeta(protocol.Diagnostic{
-			Severity:   "error",
-			Code:       "debug.resource.load_failed",
-			Message:    err.Error(),
-			SourcePath: resolution.ResolvedPath,
-			Data: map[string]interface{}{
-				"bundlePath":   resolution.ResolvedPath,
-				"inputPath":    resolution.InputPath,
-				"inputAbsPath": resolution.InputAbsPath,
-				"resolvedPath": resolution.ResolvedPath,
-				"resolutions":  resourceHealthResolutionData(checkedResolutions),
-			},
-		}, resourceHealthCategoryLoading, "检查该 bundle 目录结构、Lib 目录与资源版本是否匹配后重新体检。")}
+		diagnostics := buildResourceLoadFailureDiagnostics(resolution, checkedResolutions, err)
 		return resourceHealthLoadCheckResult{
 			diagnostics: diagnostics,
 			resolutions: []mfw.ResourceBundleResolution{resolution},
@@ -586,6 +575,61 @@ func withResourceHealthMeta(
 	}
 	diagnostic.Data = data
 	return diagnostic
+}
+
+func buildResourceLoadFailureDiagnostics(
+	resolution mfw.ResourceBundleResolution,
+	checkedResolutions []mfw.ResourceBundleResolution,
+	err error,
+) []protocol.Diagnostic {
+	var loadErr *mfw.ResourceLoadError
+	if errors.As(err, &loadErr) && len(loadErr.Details) > 0 {
+		diagnostics := make([]protocol.Diagnostic, 0, len(loadErr.Details))
+		for _, detail := range loadErr.Details {
+			data := detail.DiagnosticData()
+			data["bundlePath"] = resolution.ResolvedPath
+			data["inputPath"] = resolution.InputPath
+			data["inputAbsPath"] = resolution.InputAbsPath
+			data["resolvedPath"] = resolution.ResolvedPath
+			data["resolutions"] = resourceHealthResolutionData(checkedResolutions)
+
+			sourcePath := resolution.ResolvedPath
+			if detail.File != "" {
+				sourcePath = detail.File
+			}
+			fieldPath := detail.Field
+			if fieldPath == "" {
+				fieldPath = detail.Pointer
+			}
+			code := "debug.resource.load_failed"
+			if detail.Code != "" {
+				code = "debug.resource.load_" + detail.Code
+			}
+			diagnostics = append(diagnostics, withResourceHealthMeta(protocol.Diagnostic{
+				Severity:   "error",
+				Code:       code,
+				Message:    detail.FormatMessage(),
+				FieldPath:  fieldPath,
+				SourcePath: sourcePath,
+				Data:       data,
+			}, resourceHealthCategoryLoading, detail.Suggestion()))
+		}
+		return diagnostics
+	}
+
+	return []protocol.Diagnostic{withResourceHealthMeta(protocol.Diagnostic{
+		Severity:   "error",
+		Code:       "debug.resource.load_failed",
+		Message:    err.Error(),
+		SourcePath: resolution.ResolvedPath,
+		Data: map[string]interface{}{
+			"bundlePath":   resolution.ResolvedPath,
+			"inputPath":    resolution.InputPath,
+			"inputAbsPath": resolution.InputAbsPath,
+			"resolvedPath": resolution.ResolvedPath,
+			"resolutions":  resourceHealthResolutionData(checkedResolutions),
+		},
+	}, resourceHealthCategoryLoading, "检查该 bundle 目录结构、Lib 目录与资源版本是否匹配后重新体检。")}
 }
 
 func resourceHealthNodeKey(fileID string, nodeID string) string {

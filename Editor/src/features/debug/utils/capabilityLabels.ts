@@ -48,6 +48,9 @@ const controllerLabels: Record<string, string> = {
   ios: "iOS 真机",
   adb: "安卓设备",
   win32: "Windows 窗口",
+  harmonyos: "HarmonyOS (HDC)",
+  ipc: "IPC 控制器",
+  custom: "Custom 动态库",
   dbg: "调试控制器",
   replay: "回放控制器",
   record: "录制控制器",
@@ -62,10 +65,12 @@ const taskerApiLabels: Record<string, string> = {
   PostRecognition: "提交识别",
   PostAction: "提交动作",
   PostStop: "停止任务",
+  GetRecognitionImageStatus: "查询识别图像状态",
 };
 
 const resourceApiLabels: Record<string, string> = {
   PostBundle: "加载资源包",
+  GetLoadDetail: "查询资源加载详情",
   OverridePipeline: "覆盖 Pipeline",
   OverrideNext: "覆盖节点后继",
   OverrideImage: "覆盖图像",

@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -45,9 +46,10 @@ type Runtime struct {
 }
 
 type Result struct {
-	Status string
-	OK     bool
-	Err    error
+	Status    string
+	OK        bool
+	Cancelled bool
+	Err       error
 }
 
 func New(
@@ -194,6 +196,7 @@ func New(
 	if req.ArtifactPolicy != nil {
 		policy = *req.ArtifactPolicy
 	}
+	applyDebugObservationPolicy(policy)
 	normalizer := events.NewNormalizer(sessionID, runID, req.ResolverSnapshot, policy, artifacts, emit)
 	contextSinkID := adapter.AddContextSink(normalizer)
 	taskerSinkID := adapter.AddTaskerSink(normalizer)
@@ -981,6 +984,11 @@ func emitResourceLoadDiagnostic(sessionID string, runID string, emit events.Emit
 	data["index"] = index
 	data["total"] = total
 	data["error"] = errorString(err)
+	var loadErr *mfw.ResourceLoadError
+	if status == "failed" && errors.As(err, &loadErr) && len(loadErr.Details) > 0 {
+		data["message"] = loadErr.Error()
+		data["loadErrors"] = loadErr.Details
+	}
 	emit(protocol.Event{
 		SessionID: sessionID,
 		RunID:     runID,
@@ -990,6 +998,39 @@ func emitResourceLoadDiagnostic(sessionID string, runID string, emit events.Emit
 		Status:    status,
 		Data:      data,
 	})
+	if status == "failed" && loadErr != nil && len(loadErr.Details) > 0 {
+		for _, detail := range loadErr.Details {
+			detailData := detail.DiagnosticData()
+			detailData["severity"] = "error"
+			detailCode := "debug.resource.load_failed"
+			if detail.Code != "" {
+				detailCode = "debug.resource.load_" + detail.Code
+			}
+			detailData["code"] = detailCode
+			detailData["message"] = detail.FormatMessage()
+			detailData["suggestion"] = detail.Suggestion()
+			detailData["bundlePath"] = resolution.ResolvedPath
+			sourcePath := resolution.ResolvedPath
+			if detail.File != "" {
+				sourcePath = detail.File
+			}
+			detailData["sourcePath"] = sourcePath
+			if detail.Field != "" {
+				detailData["fieldPath"] = detail.Field
+			} else if detail.Pointer != "" {
+				detailData["fieldPath"] = detail.Pointer
+			}
+			emit(protocol.Event{
+				SessionID: sessionID,
+				RunID:     runID,
+				Source:    "localbridge",
+				Kind:      "diagnostic",
+				Phase:     "failed",
+				Status:    "error",
+				Data:      detailData,
+			})
+		}
+	}
 }
 
 func errorString(err error) string {

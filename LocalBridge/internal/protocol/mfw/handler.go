@@ -86,6 +86,12 @@ func (h *MFWHandler) Handle(msg models.Message, conn *server.Connection) *models
 		go h.handleCreateLinuxController(conn, msg)
 	case "/etl/mfw/create_macos_controller":
 		go h.handleCreateMacosController(conn, msg)
+	case "/etl/mfw/create_custom_controller":
+		go h.handleCreateCustomController(conn, msg)
+	case "/etl/mfw/create_harmonyos_controller":
+		go h.handleCreateHarmonyOSController(conn, msg)
+	case "/etl/mfw/create_ipc_controller":
+		go h.handleCreateIPCController(conn, msg)
 	case "/etl/mfw/disconnect_controller":
 		go h.handleDisconnectController(conn, msg)
 	case requestScreencapPath:

@@ -155,6 +155,100 @@ func TestMergeRecognitionDetailEventData(t *testing.T) {
 	}
 }
 
+func TestNormalizerNormalizesCancelledTaskAndNodeEvents(t *testing.T) {
+	normalizer, emitted := newTestNormalizer()
+
+	normalizer.OnTaskerTask(nil, maa.EventStatusStarting, maa.TaskerTaskDetail{
+		TaskID: 1,
+		Entry:  "A",
+	})
+	normalizer.OnNodePipelineNode(nil, maa.EventStatusCancelled, maa.NodePipelineNodeDetail{
+		TaskID: 1,
+		Name:   "A",
+	})
+	normalizer.OnTaskerTask(nil, maa.EventStatusFailed, maa.TaskerTaskDetail{
+		TaskID: 1,
+		Entry:  "A",
+		Status: maa.StatusCancelled,
+		Reason: "cancelled",
+	})
+
+	events := *emitted
+	if len(events) != 3 {
+		t.Fatalf("expected 3 events, got %d", len(events))
+	}
+	if events[1].Phase != "cancelled" || events[1].MaaFWMessage != "Node.PipelineNode.Cancelled" {
+		t.Fatalf("unexpected cancelled node event: %#v", events[1])
+	}
+	if events[2].Phase != "cancelled" || events[2].MaaFWMessage != "Tasker.Task.Cancelled" || events[2].Status != "cancelled" {
+		t.Fatalf("expected authoritative cancelled task event, got %#v", events[2])
+	}
+	if events[2].Data["reason"] != "cancelled" {
+		t.Fatalf("expected cancelled reason in task event data, got %#v", events[2].Data)
+	}
+}
+
+func TestNormalizerEmitsObservationEventsWithCorrelationAndPipeline(t *testing.T) {
+	normalizer, emitted := newTestNormalizer()
+	selected := 0
+	normalizer.OnContextTask(nil, maa.EventStatusStarting, maa.ContextTaskDetail{
+		ContextEventDetail: maa.ContextEventDetail{
+			ContextID:    7,
+			ParentTaskID: 1,
+			TaskParent:   &maa.ExecutionRef{Kind: "action", ID: 99},
+		},
+		TaskID: 2,
+		Entry:  "SubEntry",
+	})
+	normalizer.OnNodeNextList(nil, maa.EventStatusSucceeded, maa.NodeNextListDetail{
+		ContextEventDetail: maa.ContextEventDetail{Reason: "matched"},
+		TaskID:             1,
+		ListID:             50,
+		NodeID:             10,
+		Round:              2,
+		ListType:           "next",
+		SelectedIndex:      &selected,
+		RecognitionID:      300,
+		Name:               "A",
+		List:               []maa.NextItem{{Name: "B"}},
+	})
+	normalizer.OnNodeRecognition(nil, maa.EventStatusSucceeded, maa.NodeRecognitionDetail{
+		ContextEventDetail: maa.ContextEventDetail{ContextID: 7, Reason: "matched"},
+		TaskID:             1,
+		RecognitionID:      300,
+		Name:               "B",
+		Pipeline:           []byte(`{"recognition":{"type":"OCR","param":{"expected":"OK"}}}`),
+		RecognitionDetails: []byte(`{"image_status":"evicted"}`),
+	})
+	normalizer.OnNodeTransition(nil, maa.NodeTransitionDetail{
+		ContextEventDetail: maa.ContextEventDetail{Reason: "jump_back"},
+		TaskID:             1,
+		FromNodeID:         10,
+		ToNodeID:           11,
+		From:               "A",
+		To:                 "B",
+		JumpBack:           true,
+		RecognitionID:      300,
+	})
+
+	events := *emitted
+	if len(events) != 4 {
+		t.Fatalf("expected 4 events, got %d", len(events))
+	}
+	if events[0].MaaFWMessage != "Context.Task.Starting" || events[0].Data["parentTaskId"] != int64(1) {
+		t.Fatalf("unexpected context task event: %#v", events[0])
+	}
+	if events[1].Data["listId"] != int64(50) || events[1].Data["round"] != uint64(2) || events[1].Data["selectedIndex"] != 0 {
+		t.Fatalf("unexpected next-list metadata: %#v", events[1].Data)
+	}
+	if events[2].Data["imageStatus"] != "evicted" || events[2].Data["pipeline"] == nil {
+		t.Fatalf("expected imageStatus and pipeline snapshot: %#v", events[2].Data)
+	}
+	if events[3].Kind != "transition" || events[3].Edge == nil || events[3].Edge.Reason != "jump_back" || events[3].Data["jumpBack"] != true {
+		t.Fatalf("unexpected transition event: %#v", events[3])
+	}
+}
+
 func newTestNormalizer() (*Normalizer, *[]protocol.Event) {
 	emitted := make([]protocol.Event, 0)
 	normalizer := NewNormalizer(

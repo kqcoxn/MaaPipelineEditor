@@ -111,6 +111,7 @@ function resolveStatusFromSessionEvent(event: DebugEvent): DebugSessionStatus {
     case "starting":
       return "running";
     case "completed":
+    case "cancelled":
       return "completed";
     case "failed":
       return "failed";
@@ -125,6 +126,7 @@ function resolveNodeStatus(
 ): DebugNodeRunState["status"] {
   if (phase === "failed") return "failed";
   if (phase === "succeeded" || phase === "completed") return "succeeded";
+  if (phase === "cancelled") return "visited";
   if (phase === "starting") return "running";
   if (kind === "node") return "running";
   return "visited";

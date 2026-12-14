@@ -5,6 +5,7 @@ import (
 	"time"
 
 	maa "github.com/MaaXYZ/maa-framework-go/v4"
+	"github.com/kqcoxn/MaaPipelineEditor/LocalBridge/internal/debug/protocol"
 )
 
 func (r *Runtime) Stop() error {
@@ -31,9 +32,10 @@ func (r *Runtime) Wait() Result {
 	}
 	status := r.taskJob.Status()
 	return Result{
-		Status: status.String(),
-		OK:     status.Success() && r.taskJob.Error() == nil,
-		Err:    r.taskJob.Error(),
+		Status:    status.String(),
+		OK:        status.Success() && r.taskJob.Error() == nil,
+		Cancelled: status.Cancelled(),
+		Err:       r.taskJob.Error(),
 	}
 }
 
@@ -79,6 +81,22 @@ func (r *Runtime) Destroy() {
 	r.adapter = nil
 	r.taskJob = nil
 	r.stopJob = nil
+	restoreDefaultObservationPolicy()
 	// Pool 拥有 Agent 连接及借用 Resource 的生命周期，单次运行结束时不释放它们。
 	r.agentClients = nil
+}
+
+func applyDebugObservationPolicy(policy protocol.ArtifactPolicy) {
+	_ = maa.SetRecoImageRaw(policy.IncludeRawImage)
+	_ = maa.SetRecoImageDraws(policy.IncludeDrawImage)
+	_ = maa.SetCaptureConfig(policy.CaptureConfig)
+	if policy.ImageCacheBytes > 0 {
+		_ = maa.SetRecoImageCacheBytes(policy.ImageCacheBytes)
+	}
+}
+
+func restoreDefaultObservationPolicy() {
+	_ = maa.SetRecoImageRaw(true)
+	_ = maa.SetRecoImageDraws(true)
+	_ = maa.SetCaptureConfig(false)
 }

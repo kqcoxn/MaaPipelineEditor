@@ -14,7 +14,10 @@ export type ControllerConnectionRequest =
   | { type: "playcover" } & PersistedControllerConnection<Parameters<MFWProtocol["createPlayCoverController"]>[0]>
   | { type: "gamepad" } & PersistedControllerConnection<Parameters<MFWProtocol["createGamepadController"]>[0]>
   | { type: "linux" } & PersistedControllerConnection<Parameters<MFWProtocol["createLinuxController"]>[0]>
-  | { type: "macos" } & PersistedControllerConnection<Parameters<MFWProtocol["createMacosController"]>[0]>;
+  | { type: "macos" } & PersistedControllerConnection<Parameters<MFWProtocol["createMacosController"]>[0]>
+  | { type: "harmonyos" } & PersistedControllerConnection<Parameters<MFWProtocol["createHarmonyOSController"]>[0]>
+  | { type: "ipc" } & PersistedControllerConnection<Parameters<MFWProtocol["createIPCController"]>[0]>
+  | { type: "custom" } & PersistedControllerConnection<Parameters<MFWProtocol["createCustomController"]>[0]>;
 
 /** 比较提交参数，不把设备列表元数据或对象属性顺序当作配置变更。 */
 export function sameControllerConnection(a: ControllerConnectionRequest | null, b: ControllerConnectionRequest | null): boolean {

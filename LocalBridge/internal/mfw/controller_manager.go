@@ -323,6 +323,8 @@ func (cm *ControllerManager) CreateMacosController(windowID string, screencapMet
 		inMethod = macos.InputGlobalEvent
 	case "PostToPid":
 		inMethod = macos.InputPostToPid
+	case "Gesture":
+		inMethod = macos.InputGesture
 	default:
 		return "", NewMFWError(ErrCodeInvalidParameter, "不支持的 macOS 输入方法: "+inputMethod, nil)
 	}

@@ -12,6 +12,7 @@ import {
   Button,
   Alert,
   Card,
+  Modal,
   Typography,
   Badge,
 } from "antd";
@@ -33,6 +34,9 @@ import {
   GamepadForm,
   LinuxForm,
   MacOSForm,
+  HarmonyOSForm,
+  IPCForm,
+  CustomForm,
   MethodConfig,
   VirtualDisplaySelect,
   detectPlatform,
@@ -95,6 +99,9 @@ const ConnectionPanelContent = memo(
       macosInput,
       linuxOptions,
       linuxUseWin32VkCode,
+      harmonyos,
+      ipc,
+      customController,
       customScreencap,
       customInput,
       customKeyboard,
@@ -117,6 +124,9 @@ const ConnectionPanelContent = memo(
       setMacosInput,
       setLinuxOptions,
       setLinuxUseWin32VkCode,
+      setHarmonyOS,
+      setIPC,
+      setCustomController,
       setCustomScreencap,
       setCustomInput,
       setCustomKeyboard,
@@ -159,7 +169,7 @@ const ConnectionPanelContent = memo(
     const hasChanges = !sameControllerConnection(request, appliedRequest);
     const canConnect = !!request && connectionStatus !== "connecting" && !isApplying && !executionBusy;
 
-    const handleConnect = async () => {
+    const executeConnect = async () => {
       if (!request || !canConnect || applyingRef.current) return;
       applyingRef.current = true;
       setIsApplying(true);
@@ -174,6 +184,29 @@ const ConnectionPanelContent = memo(
         applyingRef.current = false;
         setIsApplying(false);
       }
+    };
+
+    const handleConnect = async () => {
+      if (!request || !canConnect || applyingRef.current) return;
+      if (request.type === "custom") {
+        Modal.confirm({
+          title: "确认加载外部原生控制器动态库",
+          content: (
+            <div>
+              <div>即将加载以下动态库并以 LocalBridge 进程权限执行其中代码：</div>
+              <Text code style={{ display: "block", marginTop: 8, wordBreak: "break-all" }}>
+                {request.params.library_path}
+              </Text>
+              <div style={{ marginTop: 8 }}>请确认该动态库来自可信来源。</div>
+            </div>
+          ),
+          okText: "信任并连接",
+          cancelText: "取消",
+          onOk: () => executeConnect(),
+        });
+        return;
+      }
+      await executeConnect();
     };
 
     const handleDisconnect = async () => {
@@ -439,6 +472,12 @@ const ConnectionPanelContent = memo(
                   platform="macos"
                 />
               </>
+            ) : activeTab === "harmonyos" ? (
+              <HarmonyOSForm value={harmonyos} onChange={setHarmonyOS} />
+            ) : activeTab === "ipc" ? (
+              <IPCForm value={ipc} onChange={setIPC} />
+            ) : activeTab === "custom" ? (
+              <CustomForm value={customController} onChange={setCustomController} />
             ) : (
               <GamepadForm
                 gamepadType={gamepadType}

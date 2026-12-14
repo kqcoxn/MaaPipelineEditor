@@ -153,7 +153,13 @@ export const recoFieldSchema: Record<string, FieldType> = {
     type: [FieldTypeEnum.StringList, FieldTypeEnum.String],
     required: true,
     default: [""],
-    desc: `期望的结果，支持正则。必选。`,
+    desc: `期望的结果，支持正则。可选，默认匹配所有结果。`,
+  },
+  ocrCondition: {
+    key: "condition",
+    type: FieldTypeEnum.String,
+    default: "",
+    desc: `数值比较条件，格式为「数字或捕获组 比较符 数字或捕获组」，支持 >、>=、<、<=、==、!=，例如 $2 > 50、$1 < $2。$0 表示整个正则匹配，$1/$2 等表示 expected 中的捕获组；未设置 expected 时 $0 为完整 OCR 文本。可选，默认空字符串表示不比较。`,
   },
   ocrThreshold: {
     key: "threshold",
@@ -178,13 +184,20 @@ export const recoFieldSchema: Record<string, FieldType> = {
     key: "model",
     type: FieldTypeEnum.String,
     default: "",
-    desc: `模型 文件夹 路径。使用 model/ocr 文件夹的相对路径。可选，默认为空。 若为空，则为 model/ocr 根目录下的模型文件。 文件夹中需要包含 rec.onnx, det.onnx, keys.txt 三个文件。`,
+    desc: `PPOCR 模型 文件夹 路径。使用 model/ocr 文件夹的相对路径。可选，默认为空。 若为空，则为 model/ocr 根目录下的模型文件。 文件夹中需要包含 rec.onnx, det.onnx, keys.txt 三个文件。`,
   },
   colorFilter: {
     key: "color_filter",
     type: FieldTypeEnum.String,
     default: "",
     desc: `颜色过滤。填写某个 ColorMatch 节点名，先使用该节点的颜色参数（method、lower、upper）对图像进行二值化，再送入 OCR 识别。可选，默认为空。 仅使用该节点的颜色二值化逻辑，不依赖其 count、order_by 等结果参数。 设置了该字段的 OCR 节点不参与 batch 优化。`,
+  },
+  ocrEngine: {
+    key: "engine",
+    type: FieldTypeEnum.String,
+    options: ["Default", "WeChatOCR"],
+    default: "Default",
+    desc: `OCR 引擎。可选，默认 Default（PPOCR），推荐常规场景使用。WeChatOCR 仅支持 Windows x64 和 Linux x64，需另行安装 WeChatOCR SDK 及微信运行时并在 Resource 加载前配置，且要求 only_rec 为 false、model 为空，不参与 batch 优化。`,
   },
 
   // 神经网络字段

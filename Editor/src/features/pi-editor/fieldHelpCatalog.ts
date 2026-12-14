@@ -85,8 +85,10 @@ export const objectHelp: Record<string, Record<string, PiFieldHelp>> = {
     win32: hint('可选。class_regex / window_regex 匹配窗口类名和标题；mouse、keyboard、screencap 指定控制方式，省略使用默认方式。', '{\n  "class_regex": "UnityWndClass",\n  "window_regex": "游戏标题"\n}'),
     playcover: hint('可选。仅 macOS。uuid 为控制器标识符，默认 maa.playcover，与被操控应用无关。', '{ "uuid": "maa.playcover" }'),
     gamepad: hint('可选。仅 Windows，需 ViGEm Bus Driver。gamepad_type 默认为 Xbox360，也可用 DualShock4 / DS4；可用窗口正则指定截图目标。', '{ "gamepad_type": "Xbox360" }'),
-    macos: hint('仅 macOS。title_regex 匹配窗口标题，screencap 和 input 指定截图与输入方式；省略使用默认方式。', '{ "title_regex": "游戏标题" }'),
-    linux: hint('仅 Linux。可配置 screencap、input、use_win32_vk_code；PipeWire 截图可用 pipewire_source 选择 Gamescope 或 Portal。'),
+    macos: hint('仅 macOS。title_regex 匹配窗口标题，screencap（ScreenCaptureKit）和 input（GlobalEvent / PostToPid / Gesture）指定截图与输入方式；省略使用默认方式。', '{ "title_regex": "游戏标题" }'),
+    linux: hint('仅 Linux。可配置 screencap（Wlr / ExtImage / PipeWire）、input、wlr_socket_path、use_win32_vk_code；PipeWire 截图可用 pipewire_source 选择 Gamescope 或 Portal。'),
+    platforms: hint('可选，仅用于 Custom 控制器。声明该动态库支持的宿主平台（windows / macos / linux / android），客户端按此过滤；省略时不按平台过滤。'),
+    custom: hint('当 type 为 Custom 时必填。library 为相对于入口 interface.json 目录的原生控制器动态库路径，config 为传给动态库的 JSON 初始化参数对象。', '{\n  "library": "controllers/device.dll",\n  "config": {}\n}'),
   },
   resource: {
     name: hint('资源包唯一标识符。适用资源字段引用此名称；修改时使用上方“重命名”。'),

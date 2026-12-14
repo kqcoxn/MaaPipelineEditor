@@ -74,6 +74,8 @@ export const getActionIcon = (type: string): IconConfig => {
       return { name: "icon-biaodanzujian-shurukuang", size: 13 };
     case "StartApp":
       return { name: "icon-start", size: 14 };
+    case "BindTarget":
+      return { name: "icon-lianjie", size: 15 };
     case "StopApp":
       return { name: "icon-finish", size: 14 };
     case "StopTask":

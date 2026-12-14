@@ -74,7 +74,16 @@ export type DebugProfileFeature =
   | "agent-run-profile";
 
 export type DebugAgentTransport = "identifier" | "tcp";
-export type DebugControllerType = "adb" | "ios" | "win32" | "dbg" | "replay" | "record";
+export type DebugControllerType =
+  | "adb"
+  | "ios"
+  | "win32"
+  | "harmonyos"
+  | "ipc"
+  | "custom"
+  | "dbg"
+  | "replay"
+  | "record";
 export type DebugSavePolicy = "sandbox" | "save-open-files" | "use-disk";
 export type DebugEventSource = "maafw" | "mpe" | "localbridge";
 export type DebugEventKind =
@@ -82,6 +91,7 @@ export type DebugEventKind =
   | "task"
   | "node"
   | "next-list"
+  | "transition"
   | "recognition"
   | "action"
   | "wait-freezes"
@@ -93,6 +103,7 @@ export type DebugEventPhase =
   | "starting"
   | "succeeded"
   | "failed"
+  | "cancelled"
   | "completed";
 export type DebugDiagnosticSeverity = "error" | "warning" | "info";
 export type DebugResourceHealthCategory =
@@ -118,6 +129,8 @@ export interface DebugCapabilityManifest {
     | "trace-replay"
     | "performance-summary"
     | "agent-run-profile"
+    | "capture-config"
+    | "node-transition"
   >;
   maa: {
     mfwVersion: string;
@@ -236,6 +249,8 @@ export interface DebugArtifactPolicy {
   includeRawImage: boolean;
   includeDrawImage: boolean;
   includeActionDetail: boolean;
+  captureConfig?: boolean;
+  imageCacheBytes?: number;
 }
 
 export interface DebugRunInput {

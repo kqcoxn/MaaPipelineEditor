@@ -48,7 +48,12 @@ func NewNormalizer(
 }
 
 func (n *Normalizer) OnTaskerTask(tasker *maa.Tasker, status maa.EventStatus, detail maa.TaskerTaskDetail) {
-	if status == maa.EventStatusStarting {
+	effectiveStatus := status
+	if detail.Status.Cancelled() {
+		effectiveStatus = maa.EventStatusCancelled
+	}
+
+	if effectiveStatus == maa.EventStatusStarting {
 		n.mu.Lock()
 		n.bootstrapPending = true
 		n.bootstrapActive = false
@@ -56,16 +61,23 @@ func (n *Normalizer) OnTaskerTask(tasker *maa.Tasker, status maa.EventStatus, de
 		n.mu.Unlock()
 	}
 
-	event := n.baseEvent("task", "Tasker.Task", status)
-	event.TaskID = int64(detail.TaskID)
+	event := n.baseEvent("task", "Tasker.Task", effectiveStatus)
+	event.TaskID = detail.TaskID
 	event.Data = map[string]interface{}{
 		"entry": detail.Entry,
 		"uuid":  detail.UUID,
 		"hash":  detail.Hash,
 	}
+	if detail.Status != maa.StatusInvalid {
+		event.Status = detail.Status.String()
+		event.Data["status"] = detail.Status.String()
+	}
+	if detail.Reason != "" {
+		event.Data["reason"] = detail.Reason
+	}
 
-	if status == maa.EventStatusSucceeded || status == maa.EventStatusFailed {
-		if ref := n.storeTaskDetail(tasker, int64(detail.TaskID)); ref != nil {
+	if isTerminalEventStatus(effectiveStatus) {
+		if ref := n.storeTaskDetail(tasker, detail.TaskID); ref != nil {
 			event.DetailRef = ref.ID
 		}
 		n.finishBootstrap()
@@ -74,60 +86,131 @@ func (n *Normalizer) OnTaskerTask(tasker *maa.Tasker, status maa.EventStatus, de
 	n.publish(event)
 }
 
+func (n *Normalizer) OnContextTask(_ *maa.Context, status maa.EventStatus, detail maa.ContextTaskDetail) {
+	event := n.baseEvent("task", "Context.Task", status)
+	event.TaskID = detail.TaskID
+	event.Data = map[string]interface{}{
+		"entry":   detail.Entry,
+		"subTask": true,
+	}
+	attachContextCorrelation(event.Data, detail.ContextEventDetail)
+	n.publish(event)
+}
+
+func (n *Normalizer) OnNodeTransition(_ *maa.Context, detail maa.NodeTransitionDetail) {
+	event := protocol.Event{
+		SessionID:    n.sessionID,
+		RunID:        n.runID,
+		Source:       "maafw",
+		Timestamp:    eventTimestamp(),
+		TaskID:       detail.TaskID,
+		Kind:         "transition",
+		MaaFWMessage: "Node.Transition",
+		Phase:        "completed",
+		Node:         n.resolver.node(detail.To),
+		Data: map[string]interface{}{
+			"fromNodeId": detail.FromNodeID,
+			"toNodeId":   detail.ToNodeID,
+			"from":       detail.From,
+			"to":         detail.To,
+		},
+	}
+	if detail.JumpBack {
+		event.Data["jumpBack"] = true
+	}
+	if detail.RecognitionID != 0 {
+		event.Data["recognitionId"] = detail.RecognitionID
+	}
+	if edge := n.resolver.edge(detail.From, detail.To, detail.Reason); edge != nil {
+		event.Edge = edge
+	}
+	attachContextCorrelation(event.Data, detail.ContextEventDetail)
+	n.publish(event)
+}
+
 func (n *Normalizer) OnNodePipelineNode(ctx *maa.Context, status maa.EventStatus, detail maa.NodePipelineNodeDetail) {
 	event := n.baseEvent("node", "Node.PipelineNode", status)
-	event.TaskID = int64(detail.TaskID)
+	event.TaskID = detail.TaskID
 	event.Node = n.nodeForPipelineEvent(status, detail.Name)
 	event.Data = map[string]interface{}{
 		"nodeId": detail.NodeID,
 		"focus":  detail.Focus,
 	}
+	attachContextCorrelation(event.Data, detail.ContextEventDetail)
 	attachRuntimeMetadata(ctx, &event, detail.Name)
 	n.publish(event)
 }
 
 func (n *Normalizer) OnNodeRecognitionNode(_ *maa.Context, status maa.EventStatus, detail maa.NodeRecognitionNodeDetail) {
 	event := n.baseEvent("recognition", "Node.RecognitionNode", status)
-	event.TaskID = int64(detail.TaskID)
+	event.TaskID = detail.TaskID
 	event.Node = n.resolver.node(detail.Name)
 	event.Data = map[string]interface{}{
 		"nodeId": detail.NodeID,
 		"focus":  detail.Focus,
 	}
+	attachContextCorrelation(event.Data, detail.ContextEventDetail)
 	n.publish(event)
 }
 
 func (n *Normalizer) OnNodeActionNode(_ *maa.Context, status maa.EventStatus, detail maa.NodeActionNodeDetail) {
 	event := n.baseEvent("action", "Node.ActionNode", status)
-	event.TaskID = int64(detail.TaskID)
+	event.TaskID = detail.TaskID
 	event.Node = n.resolver.node(detail.Name)
 	event.Data = map[string]interface{}{
 		"nodeId": detail.NodeID,
 		"focus":  detail.Focus,
 	}
+	attachContextCorrelation(event.Data, detail.ContextEventDetail)
 	n.publish(event)
 }
 
 func (n *Normalizer) OnNodeNextList(ctx *maa.Context, status maa.EventStatus, detail maa.NodeNextListDetail) {
 	event := n.baseEvent("next-list", "Node.NextList", status)
-	event.TaskID = int64(detail.TaskID)
+	event.TaskID = detail.TaskID
 	event.Node = n.nodeForNextListEvent(detail.Name)
 	event.Data = map[string]interface{}{
 		"next":  normalizeNextList(detail.List),
 		"focus": detail.Focus,
 	}
+	if detail.ListID != 0 {
+		event.Data["listId"] = detail.ListID
+	}
+	if detail.NodeID != 0 {
+		event.Data["nodeId"] = detail.NodeID
+	}
+	if detail.Round != 0 {
+		event.Data["round"] = detail.Round
+	}
+	if detail.ListType != "" {
+		event.Data["listType"] = detail.ListType
+	}
+	if detail.SelectedIndex != nil {
+		event.Data["selectedIndex"] = *detail.SelectedIndex
+	}
+	if detail.RecognitionID != 0 {
+		event.Data["recognitionId"] = detail.RecognitionID
+	}
+	attachContextCorrelation(event.Data, detail.ContextEventDetail)
 	attachRuntimeMetadata(ctx, &event, detail.Name)
 	n.publish(event)
 }
 
 func (n *Normalizer) OnNodeRecognition(ctx *maa.Context, status maa.EventStatus, detail maa.NodeRecognitionDetail) {
 	event := n.baseEvent("recognition", "Node.Recognition", status)
-	event.TaskID = int64(detail.TaskID)
+	event.TaskID = detail.TaskID
 	event.Node = n.resolver.node(detail.Name)
 	event.Data = map[string]interface{}{
 		"recognitionId": detail.RecognitionID,
 		"focus":         detail.Focus,
 	}
+	if detail.Anchor != "" {
+		event.Data["anchor"] = detail.Anchor
+	}
+	if parsed := parseRawJSON(detail.Pipeline); parsed != nil {
+		event.Data["pipeline"] = parsed
+	}
+	attachContextCorrelation(event.Data, detail.ContextEventDetail)
 	attachRuntimeMetadata(ctx, &event, detail.Name)
 
 	n.mu.Lock()
@@ -137,8 +220,11 @@ func (n *Normalizer) OnNodeRecognition(ctx *maa.Context, status maa.EventStatus,
 		event.Data["parentNode"] = currentNode
 	}
 
-	if status == maa.EventStatusSucceeded || status == maa.EventStatusFailed {
-		if ref := n.storeRecognitionDetail(ctx, int64(detail.RecognitionID)); ref != nil {
+	if isTerminalEventStatus(status) {
+		if imageStatus := resolveRecognitionImageStatus(ctx, detail); imageStatus != "" {
+			event.Data["imageStatus"] = imageStatus
+		}
+		if ref := n.storeRecognitionDetail(ctx, detail.RecognitionID, event.Data["imageStatus"]); ref != nil {
 			event.DetailRef = ref.ID
 			mergeRecognitionDetailEventData(event.Data, ref.Data)
 			if screenshotRef, ok := ref.Data["screenshotRef"].(string); ok {
@@ -152,16 +238,23 @@ func (n *Normalizer) OnNodeRecognition(ctx *maa.Context, status maa.EventStatus,
 
 func (n *Normalizer) OnNodeAction(ctx *maa.Context, status maa.EventStatus, detail maa.NodeActionDetail) {
 	event := n.baseEvent("action", "Node.Action", status)
-	event.TaskID = int64(detail.TaskID)
+	event.TaskID = detail.TaskID
 	event.Node = n.resolver.node(detail.Name)
 	event.Data = map[string]interface{}{
 		"actionId": detail.ActionID,
 		"focus":    detail.Focus,
 	}
+	if detail.RecognitionID != 0 {
+		event.Data["recognitionId"] = detail.RecognitionID
+	}
+	if parsed := parseRawJSON(detail.Pipeline); parsed != nil {
+		event.Data["pipeline"] = parsed
+	}
+	attachContextCorrelation(event.Data, detail.ContextEventDetail)
 	attachRuntimeMetadata(ctx, &event, detail.Name)
 
-	if status == maa.EventStatusSucceeded || status == maa.EventStatusFailed {
-		if ref := n.storeActionDetail(ctx, int64(detail.ActionID)); ref != nil {
+	if isTerminalEventStatus(status) {
+		if ref := n.storeActionDetail(ctx, detail.ActionID, event.Data["pipeline"]); ref != nil {
 			event.DetailRef = ref.ID
 		}
 	}
@@ -245,7 +338,7 @@ func mergeRecognitionDetailEventData(eventData map[string]interface{}, detailDat
 	if eventData == nil || detailData == nil {
 		return
 	}
-	for _, key := range []string{"id", "name", "algorithm", "hit", "box", "rawImageRef", "drawImageRefs"} {
+	for _, key := range []string{"id", "name", "algorithm", "hit", "box", "rawImageRef", "drawImageRefs", "imageStatus"} {
 		if value, ok := detailData[key]; ok {
 			eventData[key] = value
 		}
@@ -273,7 +366,7 @@ func (n *Normalizer) storeTaskDetail(tasker *maa.Tasker, taskID int64) *detailRe
 	return &detailRef{ID: ref.ID, Data: data}
 }
 
-func (n *Normalizer) storeRecognitionDetail(ctx *maa.Context, recognitionID int64) *detailRef {
+func (n *Normalizer) storeRecognitionDetail(ctx *maa.Context, recognitionID int64, imageStatus interface{}) *detailRef {
 	tasker := taskerFromContext(ctx)
 	if tasker == nil || n.artifacts == nil {
 		return nil
@@ -288,6 +381,9 @@ func (n *Normalizer) storeRecognitionDetail(ctx *maa.Context, recognitionID int6
 	}
 
 	data := SummarizeRecognitionDetail(detail)
+	if statusText, ok := imageStatus.(string); ok && statusText != "" {
+		data["imageStatus"] = statusText
+	}
 	if n.policy.IncludeRawImage && detail.Raw != nil {
 		if ref, err := n.artifacts.AddPNG(n.sessionID, "recognition-raw-image", detail.Raw); err == nil {
 			data["rawImageRef"] = ref.ID
@@ -325,7 +421,7 @@ func (n *Normalizer) storeRecognitionDetail(ctx *maa.Context, recognitionID int6
 	return &detailRef{ID: ref.ID, Data: data}
 }
 
-func (n *Normalizer) storeActionDetail(ctx *maa.Context, actionID int64) *detailRef {
+func (n *Normalizer) storeActionDetail(ctx *maa.Context, actionID int64, pipeline interface{}) *detailRef {
 	tasker := taskerFromContext(ctx)
 	if tasker == nil || n.artifacts == nil {
 		return nil
@@ -340,12 +436,70 @@ func (n *Normalizer) storeActionDetail(ctx *maa.Context, actionID int64) *detail
 	}
 
 	data := SummarizeActionDetail(detail)
+	if pipeline != nil {
+		data["pipeline"] = pipeline
+	}
 	ref, err := n.artifacts.AddJSON(n.sessionID, "action-detail", data)
 	if err != nil {
 		logger.Warn("DebugVNext", "写入动作详情 artifact 失败: %v", err)
 		return nil
 	}
 	return &detailRef{ID: ref.ID, Data: data}
+}
+
+func attachContextCorrelation(data map[string]interface{}, detail maa.ContextEventDetail) {
+	if data == nil {
+		return
+	}
+	if detail.ContextID != 0 {
+		data["contextId"] = detail.ContextID
+	}
+	if detail.ParentTaskID != 0 {
+		data["parentTaskId"] = detail.ParentTaskID
+	}
+	if detail.TaskParent != nil {
+		data["taskParent"] = map[string]interface{}{
+			"kind": detail.TaskParent.Kind,
+			"id":   detail.TaskParent.ID,
+		}
+	}
+	if detail.Parent != nil {
+		data["parent"] = map[string]interface{}{
+			"kind": detail.Parent.Kind,
+			"id":   detail.Parent.ID,
+		}
+	}
+	if detail.Reason != "" {
+		data["reason"] = detail.Reason
+	}
+}
+
+func parseRawJSON(raw json.RawMessage) interface{} {
+	if len(raw) == 0 {
+		return nil
+	}
+	var parsed interface{}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil
+	}
+	return parsed
+}
+
+func resolveRecognitionImageStatus(ctx *maa.Context, detail maa.NodeRecognitionDetail) string {
+	if tasker := taskerFromContext(ctx); tasker != nil && detail.RecognitionID != 0 {
+		if status, err := tasker.GetRecognitionImageStatus(detail.RecognitionID); err == nil && strings.TrimSpace(status) != "" {
+			return strings.TrimSpace(status)
+		}
+	}
+	if len(detail.RecognitionDetails) > 0 {
+		var payload map[string]interface{}
+		if err := json.Unmarshal(detail.RecognitionDetails, &payload); err == nil {
+			if status, ok := payload["image_status"].(string); ok && strings.TrimSpace(status) != "" {
+				return strings.TrimSpace(status)
+			}
+		}
+	}
+	return ""
 }
 
 func taskerFromContext(ctx *maa.Context) *maa.Tasker {
@@ -398,6 +552,23 @@ func (r resolverIndex) hasNode(runtimeName string) bool {
 	}
 	_, ok := r.nodes[runtimeName]
 	return ok
+}
+
+func (r resolverIndex) edge(from string, to string, reason string) *protocol.EventEdge {
+	if edge, ok := r.edges[edgeKey(from, to)]; ok {
+		if reason != "" {
+			edge.Reason = reason
+		}
+		return &edge
+	}
+	if from == "" && to == "" {
+		return nil
+	}
+	return &protocol.EventEdge{
+		FromRuntimeName: from,
+		ToRuntimeName:   to,
+		Reason:          reason,
+	}
 }
 
 func edgeKey(from string, to string) string {
@@ -508,6 +679,12 @@ func maafwMessage(base string, status maa.EventStatus) string {
 	return fmt.Sprintf("%s.%s", base, suffix)
 }
 
+func isTerminalEventStatus(status maa.EventStatus) bool {
+	return status == maa.EventStatusSucceeded ||
+		status == maa.EventStatusFailed ||
+		status == maa.EventStatusCancelled
+}
+
 func eventStatusSuffix(status maa.EventStatus) string {
 	switch status {
 	case maa.EventStatusStarting:
@@ -516,6 +693,8 @@ func eventStatusSuffix(status maa.EventStatus) string {
 		return "Succeeded"
 	case maa.EventStatusFailed:
 		return "Failed"
+	case maa.EventStatusCancelled:
+		return "Cancelled"
 	default:
 		return ""
 	}
@@ -529,6 +708,8 @@ func eventPhase(status maa.EventStatus) string {
 		return "succeeded"
 	case maa.EventStatusFailed:
 		return "failed"
+	case maa.EventStatusCancelled:
+		return "cancelled"
 	default:
 		return ""
 	}

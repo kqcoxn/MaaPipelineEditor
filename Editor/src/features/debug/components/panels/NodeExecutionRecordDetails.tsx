@@ -5,6 +5,7 @@ import { DebugArtifactSelector } from "../DebugArtifactSelector";
 import { DebugSection } from "../DebugSection";
 import {
   formatDebugDetailValue,
+  formatRecognitionImageStatus,
   recognitionDetailImageRefs,
   summarizeActionArtifactPayload,
   summarizeRecognitionArtifactPayload,
@@ -374,13 +375,55 @@ function SummaryLine({
           ["success", event.data?.success ?? actionSummary?.success],
           ["box", event.data?.box ?? actionSummary?.box],
         ];
+  const imageStatus =
+    kind === "recognition"
+      ? (typeof event.data?.imageStatus === "string"
+          ? event.data.imageStatus
+          : recognitionSummary?.imageStatus)
+      : undefined;
+  const effectivePipeline =
+    event.data?.pipeline ?? (kind === "action" ? actionSummary?.pipeline : undefined);
+  const parentTaskId =
+    typeof event.data?.parentTaskId === "number" && event.data.parentTaskId > 0
+      ? event.data.parentTaskId
+      : undefined;
+
   return (
     <Space orientation="vertical" size={4} style={{ width: "100%" }}>
       <Space wrap size={4}>
         {fields.map(([label, value]) => (
           <Tag key={label}>{`${label}: ${formatDebugDetailValue(value)}`}</Tag>
         ))}
+        {imageStatus && (
+          <Tag color={imageStatus === "available" ? "green" : "orange"}>
+            {`image: ${formatRecognitionImageStatus(imageStatus)}`}
+          </Tag>
+        )}
+        {parentTaskId !== undefined && (
+          <Tag color="blue">{`parentTask: #${parentTaskId}`}</Tag>
+        )}
       </Space>
+      {effectivePipeline !== undefined && (
+        <details>
+          <summary style={{ cursor: "pointer", fontSize: 12, color: "#666" }}>
+            查看执行期生效配置（CaptureConfig）
+          </summary>
+          <pre
+            style={{
+              margin: "6px 0 0",
+              padding: 8,
+              borderRadius: 6,
+              backgroundColor: "#fafafa",
+              border: "1px solid #f0f0f0",
+              fontSize: 12,
+              overflow: "auto",
+              maxHeight: 220,
+            }}
+          >
+            {JSON.stringify(effectivePipeline, null, 2)}
+          </pre>
+        </details>
+      )}
     </Space>
   );
 }
@@ -410,6 +453,15 @@ function NextListGroup({
                 <Tag>#{event.seq}</Tag>
                 <Tag>{event.phase ?? "-"}</Tag>
                 {event.maafwMessage && <Tag>{event.maafwMessage}</Tag>}
+                {typeof event.data?.listType === "string" && (
+                  <Tag>{event.data.listType}</Tag>
+                )}
+                {typeof event.data?.round === "number" && (
+                  <Tag>{`第 ${event.data.round} 轮`}</Tag>
+                )}
+                {typeof event.data?.selectedIndex === "number" && (
+                  <Tag color="green">{`选中 #${event.data.selectedIndex}`}</Tag>
+                )}
               </Space>
               <Space wrap size={4}>
                 {readNextItems(event).map((item, index) => {

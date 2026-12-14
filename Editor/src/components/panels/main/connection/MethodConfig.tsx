@@ -2,10 +2,12 @@ import { memo, useMemo } from "react";
 import { Alert, Select, Typography } from "antd";
 import type { AdbDevice, Win32Window } from "@/stores/connection/mfwStore";
 
+import type { ControllerTab } from "./connectionForm";
+
 const { Text } = Typography;
 
 interface MethodConfigProps {
-  activeTab: "ios" | "adb" | "win32" | "playcover" | "gamepad" | "linux" | "macos";
+  activeTab: ControllerTab;
   selectedAdbDevice: AdbDevice | null;
   selectedWin32Window: Win32Window | null;
   adbDevices: AdbDevice[];
@@ -115,14 +117,8 @@ export const MethodConfig = memo(
       allMethods,
     ]);
 
-    // PlayCover、Gamepad、Linux 和 macOS 不显示方法配置
-    if (
-      activeTab === "ios" ||
-      activeTab === "playcover" ||
-      activeTab === "gamepad" ||
-      activeTab === "linux" ||
-      activeTab === "macos"
-    ) {
+    // 仅 ADB 与 Win32 显示顶部方法配置区
+    if (activeTab !== "adb" && activeTab !== "win32") {
       return null;
     }
 

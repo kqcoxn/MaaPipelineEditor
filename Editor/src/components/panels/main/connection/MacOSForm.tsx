@@ -65,8 +65,17 @@ export const MacOSForm = memo(
         style={{ fontSize: 11, display: "block", marginBottom: 12 }}
       >
         ScreenCaptureKit 需 macOS 14.0+；GlobalEvent 自动激活窗口，PostToPid
-        支持后台
+        支持后台，Gesture 用于 macOS 原生运行 iOS 应用的实验性后台手势
       </Text>
+      {inputMethod === "Gesture" && (
+        <Alert
+          type="info"
+          showIcon
+          title="Gesture 输入说明"
+          description="实验性后台手势，适用于在 macOS 上直接运行的原生 iOS 应用（无需 PlayCover）。需授予辅助功能权限，仅支持触点 0，不支持滚轮和仅悬停移动。"
+          style={{ marginBottom: 12 }}
+        />
+      )}
       <Alert
         title="权限要求"
         description={

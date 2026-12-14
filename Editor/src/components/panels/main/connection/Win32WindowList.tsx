@@ -7,6 +7,7 @@ import {
   SearchOutlined,
 } from "@ant-design/icons";
 import type { Win32Window } from "@/stores/connection/mfwStore";
+import { WIN32_DEFERRED_WINDOW } from "./connectionForm";
 import { filterControllerList } from "./listSearch";
 
 const { Text } = Typography;
@@ -22,6 +23,7 @@ interface Win32WindowListProps {
 export const Win32WindowList = memo(
   ({ windows, selectedWindow, onSelect, loading, platform = "win32" }: Win32WindowListProps) => {
     const isMacOS = platform === "macos";
+    const isDeferredSelected = !isMacOS && selectedWindow?.hwnd === "";
     const [searchText, setSearchText] = useState("");
     const filteredWindows = useMemo(
       () =>
@@ -36,13 +38,59 @@ export const Win32WindowList = memo(
     return (
       <>
         {!isMacOS && (
-          <Alert
-            title="权限提示"
-            description="大多数 Win32 控制需要以管理员模式启动 LocalBridge 才能正常工作。如果遇到连接失败或控制无响应的情况，请尝试以管理员身份重新启动 LocalBridge。"
-            type="info"
-            showIcon
-            style={{ marginBottom: 16 }}
-          />
+          <>
+            <Alert
+              title="权限提示"
+              description="大多数 Win32 控制需要以管理员模式启动 LocalBridge 才能正常工作。如果遇到连接失败或控制无响应的情况，请尝试以管理员身份重新启动 LocalBridge。"
+              type="info"
+              showIcon
+              style={{ marginBottom: 12 }}
+            />
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => onSelect(WIN32_DEFERRED_WINDOW)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  onSelect(WIN32_DEFERRED_WINDOW);
+                }
+              }}
+              style={{
+                cursor: "pointer",
+                padding: "12px 16px",
+                marginBottom: 12,
+                borderRadius: 8,
+                border: isDeferredSelected
+                  ? "2px solid #1890ff"
+                  : "1px dashed #d9d9d9",
+                backgroundColor: isDeferredSelected ? "#e6f7ff" : "#fafafa",
+                transition: "all 0.2s ease",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <DesktopOutlined
+                  style={{
+                    fontSize: 22,
+                    color: isDeferredSelected ? "#1890ff" : "#999",
+                  }}
+                />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <Text strong style={{ display: "block", marginBottom: 2 }}>
+                    延迟绑定（不预设窗口，连接本机）
+                  </Text>
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    冷启动场景使用空句柄连接，后续在 Pipeline 中通过 StartApp 与 BindTarget 绑定窗口或桌面
+                  </Text>
+                </div>
+                {isDeferredSelected && (
+                  <CheckCircleOutlined
+                    style={{ color: "#1890ff", fontSize: 18 }}
+                  />
+                )}
+              </div>
+            </div>
+          </>
         )}
         <Input
           placeholder={isMacOS ? "搜索窗口名称、类名或窗口 ID..." : "搜索窗口名称、类名或句柄..."}

@@ -23,7 +23,12 @@ func (s *Service) attachLogs(tasker *maa.Tasker) {
 	})
 }
 func (s *Service) focus(kind string, status maa.EventStatus, focus any) {
-	suffix := map[maa.EventStatus]string{maa.EventStatusStarting: "Starting", maa.EventStatusSucceeded: "Succeeded", maa.EventStatusFailed: "Failed"}[status]
+	suffix := map[maa.EventStatus]string{
+		maa.EventStatusStarting:  "Starting",
+		maa.EventStatusSucceeded: "Succeeded",
+		maa.EventStatusFailed:    "Failed",
+		maa.EventStatusCancelled: "Cancelled",
+	}[status]
 	if suffix == "" {
 		return
 	}

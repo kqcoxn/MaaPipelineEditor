@@ -32,13 +32,20 @@ import { ProjectInterfaceAgentSection } from "./ProjectInterfaceAgentSection";
 
 const { Text } = Typography;
 
+type BooleanArtifactPolicyKey =
+  | "includeRawImage"
+  | "includeDrawImage"
+  | "includeActionDetail"
+  | "captureConfig";
+
 const artifactPolicyOptions: Array<{
-  value: keyof DebugArtifactPolicy;
+  value: BooleanArtifactPolicyKey;
   label: string;
 }> = [
   { value: "includeRawImage", label: "原始图（Raw Image）" },
   { value: "includeDrawImage", label: "绘制图（Draw Image）" },
   { value: "includeActionDetail", label: "动作详情（Action Detail）" },
+  { value: "captureConfig", label: "捕获生效配置（CaptureConfig）" },
 ];
 
 export function SetupPanel({
@@ -207,7 +214,7 @@ function ProfileSection({ controller }: { controller: DebugModalController }) {
           {artifactPolicyOptions.map((option) => (
             <Checkbox
               key={option.value}
-              checked={profileState.artifactPolicy[option.value]}
+              checked={Boolean(profileState.artifactPolicy[option.value])}
               onChange={(event) =>
                 profileState.setArtifactPolicy({
                   ...profileState.artifactPolicy,

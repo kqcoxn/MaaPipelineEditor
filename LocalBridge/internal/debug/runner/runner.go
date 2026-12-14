@@ -308,7 +308,11 @@ func (r *Runner) wait(run *Run, eventSender EventSender, snapshotSender Snapshot
 		return
 	}
 
-	if run.wasStopRequested() {
+	if run.wasStopRequested() || result.Cancelled {
+		stopReason := run.stopReasonOrDefault()
+		if !run.wasStopRequested() {
+			stopReason = "cancelled"
+		}
 		terminalEvent, ok := r.appendTerminalEventWithPerformanceSummary(run, protocol.Event{
 			SessionID: run.SessionID,
 			RunID:     run.ID,
@@ -318,7 +322,7 @@ func (r *Runner) wait(run *Run, eventSender EventSender, snapshotSender Snapshot
 			Status:    "stopped",
 			Data: map[string]interface{}{
 				"status": result.Status,
-				"reason": run.stopReasonOrDefault(),
+				"reason": stopReason,
 			},
 		})
 		snapshot, err := r.sessions.SetCompleted(run.SessionID)

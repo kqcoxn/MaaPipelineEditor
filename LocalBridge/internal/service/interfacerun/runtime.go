@@ -49,7 +49,14 @@ func (s *Service) execute(ctx context.Context, plans []*pi.RuntimePlan, release 
 		fail(err)
 		return
 	}
-	defer func() { _ = maa.SetDebugMode(true); _ = maa.SetSaveDraw(true); _ = maa.SetSaveOnError(true) }()
+	defer func() {
+		_ = maa.SetDebugMode(true)
+		_ = maa.SetSaveDraw(true)
+		_ = maa.SetSaveOnError(true)
+		_ = maa.SetRecoImageRaw(true)
+		_ = maa.SetRecoImageDraws(true)
+		_ = maa.SetCaptureConfig(false)
+	}()
 	if err := maa.SetSaveDraw(false); err != nil {
 		fail(err)
 		return
@@ -58,6 +65,9 @@ func (s *Service) execute(ctx context.Context, plans []*pi.RuntimePlan, release 
 		fail(err)
 		return
 	}
+	_ = maa.SetRecoImageRaw(false)
+	_ = maa.SetRecoImageDraws(false)
+	_ = maa.SetCaptureConfig(false)
 
 	adapter := mfw.NewMaaFWAdapter()
 	defer adapter.Destroy()

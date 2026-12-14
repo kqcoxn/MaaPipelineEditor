@@ -31,13 +31,13 @@ export const PIPELINE_PROTOCOL_BRIEF = `
 | 类型 | 用途 | 关键参数 |
 |------|------|----------|
 | DoNothing | 无动作 | 无 |
-| Click | 点击 | target, target_offset, contact |
-| LongPress | 长按 | target, duration |
-| Swipe | 线性滑动 | begin, end, duration, end_hold |
+| Click | 点击 | target, target_offset, target_method, contact |
+| LongPress | 长按 | target, target_method, duration |
+| Swipe | 线性滑动 | begin, begin_method, end, end_method, duration, end_hold |
 | MultiSwipe | 多指滑动 | swipes[] |
-| Scroll | 滚轮滚动（仅Win32） | target, dx, dy |
-| TouchDown | 按下触控点 | contact, target |
-| TouchMove | 移动触控点 | contact, target |
+| Scroll | 滚轮滚动 | target, target_method, dx, dy |
+| TouchDown | 按下触控点 | contact, target, target_method |
+| TouchMove | 移动触控点 | contact, target, target_method |
 | TouchUp | 抬起触控点 | contact |
 | ClickKey | 单击按键 | key[] |
 | LongPressKey | 长按按键 | key, duration |
@@ -45,6 +45,7 @@ export const PIPELINE_PROTOCOL_BRIEF = `
 | KeyUp | 松开按键 | key |
 | InputText | 输入文本 | input_text |
 | StartApp | 启动应用 | package |
+| BindTarget | Win32 绑定窗口/桌面 | win32, bind_timeout |
 | StopApp | 关闭应用 | package |
 | StopTask | 停止任务链 | 无 |
 | Command | 执行本地命令 | exec, args, detach |
