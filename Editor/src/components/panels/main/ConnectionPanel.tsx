@@ -11,10 +11,11 @@ import {
   Drawer,
   Button,
   Alert,
-  Card,
   Modal,
   Typography,
   Badge,
+  Tooltip,
+  theme,
 } from "antd";
 import {
   ReloadOutlined,
@@ -54,6 +55,7 @@ interface ConnectionPanelProps {
 
 const ConnectionPanelContent = memo(
   ({ open, onClose }: ConnectionPanelProps) => {
+    const { token } = theme.useToken();
     const {
       connectionStatus,
       controllerType,
@@ -237,6 +239,27 @@ const ConnectionPanelContent = memo(
     };
 
     const statusBadge = getStatusBadge();
+    const canRefresh =
+      activeTab === "adb" ||
+      activeTab === "win32" ||
+      activeTab === "macos" ||
+      activeTab === "linux" ||
+      activeTab === "ios";
+    const connectedDeviceName =
+      (deviceInfo as any)?.name ||
+      (deviceInfo as any)?.window_name ||
+      "未知设备";
+    const showConnectedBar = connectionStatus === "connected" && !!deviceInfo;
+    const statusNotice =
+      connectionStatus === "connected"
+        ? executionBusy
+          ? "任务运行或准备期间无法更换连接，请先停止任务"
+          : hasChanges
+            ? "配置已修改，点击下方“应用并重连”生效"
+            : null
+        : null;
+    const errorNotice = applyError || errorMessage;
+    const hasTopSection = showConnectedBar || !!statusNotice || !!errorNotice;
 
     return (
       <Drawer
@@ -257,236 +280,268 @@ const ConnectionPanelContent = memo(
           </div>
         }
         placement="right"
-        size={420}
+        size={440}
         open={open}
         onClose={onClose}
         rootStyle={{ overflow: "hidden" }}
         styles={{
-          body: { display: "flex", flexDirection: "column", padding: 0 },
+          body: { display: "flex", flexDirection: "column", padding: 0, overflow: "hidden" },
         }}
       >
         <div
-          style={{ display: "flex", flexDirection: "column", height: "100%" }}
+          style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}
         >
-          {/* 顶部操作区 */}
-          <div
-            style={{
-              padding: "16px 24px",
-              borderBottom: "1px solid #f0f0f0",
-            }}
-          >
-            {/* 连接状态信息 */}
-            {connectionStatus === "connected" && deviceInfo && (
-              <Card
-                size="small"
-                style={{
-                  marginBottom: 20,
-                  backgroundColor: "#f6ffed",
-                  borderColor: "#b7eb8f",
-                  padding: "4px 0",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <CheckCircleOutlined
-                    style={{ color: "#52c41a", fontSize: 16 }}
-                  />
-                  <Text style={{ fontSize: 14 }}>
-                    已连接:{" "}
-                    {(deviceInfo as any)?.name ||
-                      (deviceInfo as any)?.window_name ||
-                      "未知设备"}
-                  </Text>
-                </div>
-                {controllerType === "adb" && (
-                  <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid #d9f7be" }}>
-                    <VirtualDisplaySelect />
+          {/* 顶部精简状态区：仅已连接、变更提醒或错误时展示 */}
+          {hasTopSection && (
+            <div
+              style={{
+                flexShrink: 0,
+                padding: "12px 16px",
+                borderBottom: `1px solid ${token.colorBorderSecondary}`,
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+              }}
+            >
+              {showConnectedBar && (
+                <div
+                  style={{
+                    padding: "8px 12px",
+                    borderRadius: 8,
+                    backgroundColor: token.colorSuccessBg,
+                    border: `1px solid ${token.colorSuccessBorder}`,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                    <CheckCircleOutlined
+                      style={{ color: token.colorSuccess, fontSize: 15, flexShrink: 0 }}
+                    />
+                    <Text
+                      ellipsis={{ tooltip: `已连接: ${connectedDeviceName}` }}
+                      style={{ fontSize: 13, flex: 1, minWidth: 0 }}
+                    >
+                      已连接: {connectedDeviceName}
+                    </Text>
                   </div>
-                )}
-              </Card>
-            )}
+                  {controllerType === "adb" && (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        paddingTop: 8,
+                        borderTop: `1px solid ${token.colorSuccessBorder}`,
+                      }}
+                    >
+                      <VirtualDisplaySelect />
+                    </div>
+                  )}
+                </div>
+              )}
 
-            {connectionStatus === "connected" && (
-              <Alert
-                type={hasChanges ? "warning" : "info"}
-                showIcon
-                title={hasChanges ? "配置尚未应用" : "当前配置已生效"}
-                description={executionBusy ? "任务运行或准备期间无法更换连接，请先停止任务或等待完成。" : hasChanges ? "当前设备仍使用原配置。完成修改后点击“应用并重连”。" : "修改连接参数后，需要应用并重连才会生效。"}
-                style={{ marginBottom: 12 }}
-              />
-            )}
-            {(applyError || errorMessage) && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {statusNotice && (
                 <Alert
-                  title={applyError || errorMessage}
+                  type="warning"
+                  showIcon
+                  title={statusNotice}
+                />
+              )}
+
+              {errorNotice && (
+                <Alert
                   type="error"
                   showIcon
-                  style={{ marginBottom: 0 }}
+                  title={errorNotice}
                 />
-              </div>
-            )}
-
-            {/* 操作按钮组 */}
-            <div style={{ display: "flex", gap: 12 }}>
-              {connectionStatus === "connected" ? (
-                <>
-                  {hasChanges && (
-                    <Button
-                      type="primary"
-                      icon={<SwapOutlined />}
-                      onClick={handleConnect}
-                      disabled={!canConnect}
-                      loading={isApplying}
-                      size="large"
-                      style={{ flex: 1 }}
-                    >
-                      应用并重连
-                    </Button>
-                  )}
-                  <Button
-                    type="primary"
-                    danger
-                    icon={<DisconnectOutlined />}
-                    onClick={handleDisconnect}
-                    disabled={isApplying || executionBusy}
-                    size="large"
-                    style={{
-                      flex: !hasChanges ? 1 : undefined,
-                    }}
-                    block={!hasChanges}
-                  >
-                    断开连接
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <Button
-                    type="primary"
-                    icon={<ApiOutlined />}
-                    onClick={handleConnect}
-                    loading={connectionStatus === "connecting" || isApplying}
-                    disabled={!canConnect}
-                    size="large"
-                    style={{ flex: 1 }}
-                  >
-                    连接设备
-                  </Button>
-                  <Button
-                    icon={<ReloadOutlined spin={isRefreshing} />}
-                    onClick={handleRefresh}
-                    loading={isRefreshing}
-                    size="large"
-                    style={{ flex: 1 }}
-                  >
-                    刷新
-                  </Button>
-                </>
               )}
             </div>
-          </div>
+          )}
 
-          {/* 方法配置区 */}
-          <MethodConfig
-            activeTab={activeTab}
-            selectedAdbDevice={adbDevices.find(device => device.address === selectedAdbDevice?.address && device.adb_path === selectedAdbDevice?.adb_path) || selectedAdbDevice}
-            selectedWin32Window={win32Windows.find(window => window.hwnd === selectedWin32Window?.hwnd) || selectedWin32Window}
-            adbDevices={adbDevices}
-            win32Windows={win32Windows}
-            customScreencap={customScreencap}
-            customInput={customInput}
-            customKeyboard={customKeyboard}
-            onKeyboardChange={setCustomKeyboard}
-            onScreencapChange={setCustomScreencap}
-            onInputChange={setCustomInput}
-            isAdbManualMode={isAdbManualMode}
-          />
+          {/* 中间统一滚动区：控制器类型 → 方法配置 → 设备列表/表单 */}
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              overflowY: "auto",
+              padding: "12px 16px 20px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+            }}
+          >
+            <ControllerTypeSelect
+              value={activeTab}
+              options={availableTabs}
+              onChange={setActiveTab}
+            />
 
-          <ControllerTypeSelect
-            value={activeTab}
-            options={availableTabs}
-            onChange={setActiveTab}
-          />
+            <MethodConfig
+              activeTab={activeTab}
+              selectedAdbDevice={adbDevices.find(device => device.address === selectedAdbDevice?.address && device.adb_path === selectedAdbDevice?.adb_path) || selectedAdbDevice}
+              selectedWin32Window={win32Windows.find(window => window.hwnd === selectedWin32Window?.hwnd) || selectedWin32Window}
+              adbDevices={adbDevices}
+              win32Windows={win32Windows}
+              customScreencap={customScreencap}
+              customInput={customInput}
+              customKeyboard={customKeyboard}
+              onKeyboardChange={setCustomKeyboard}
+              onScreencapChange={setCustomScreencap}
+              onInputChange={setCustomInput}
+              isAdbManualMode={isAdbManualMode}
+            />
 
-          {/* 设备列表 */}
-          <div style={{ flex: 1, overflow: "auto", padding: "16px 24px" }}>
-            {activeTab === "ios" ? (
-              <IOSForm value={ios} onChange={setIOS} />
-            ) : activeTab === "adb" ? (
-              <AdbDeviceList
-                devices={adbDevices}
-                selectedDevice={selectedAdbDevice}
-                onSelect={setSelectedAdbDevice}
-                loading={isRefreshing}
-                manualAdbPath={manualAdbPath}
-                manualAddress={manualAddress}
-                manualConfig={manualConfig}
-                manualName={manualName}
-                onManualAdbPathChange={setManualAdbPath}
-                onManualAddressChange={setManualAddress}
-                onManualConfigChange={setManualConfig}
-                onManualNameChange={setManualName}
-              />
-            ) : activeTab === "win32" ? (
-              <Win32WindowList
-                windows={win32Windows}
-                selectedWindow={selectedWin32Window}
-                onSelect={setSelectedWin32Window}
-                loading={isRefreshing}
-              />
-            ) : activeTab === "playcover" ? (
-              <PlayCoverForm
-                address={playCoverAddress}
-                uuid={playCoverUUID}
-                name={playCoverName}
-                onAddressChange={setPlayCoverAddress}
-                onUuidChange={setPlayCoverUUID}
-                onNameChange={setPlayCoverName}
-              />
-            ) : activeTab === "linux" ? (
-              <LinuxForm
-                options={linuxOptions}
-                onOptionsChange={setLinuxOptions}
-                sockets={linuxSockets}
-                selectedSocket={selectedLinuxSocket}
-                onSelect={setSelectedLinuxSocket}
-                manualPath={linuxSocketPath}
-                onManualPathChange={setLinuxSocketPath}
-                useWin32VkCode={linuxUseWin32VkCode}
-                onUseWin32VkCodeChange={setLinuxUseWin32VkCode}
-                loading={isRefreshing}
-              />
-            ) : activeTab === "macos" ? (
-              <>
-                <MacOSForm
-                  screencapMethod={macosScreencap}
-                  inputMethod={macosInput}
-                  screencapMethods={MACOS_DEFAULT_METHODS.screencap}
-                  inputMethods={MACOS_DEFAULT_METHODS.input}
-                  onScreencapMethodChange={setMacosScreencap}
-                  onInputMethodChange={setMacosInput}
+            <div>
+              {activeTab === "ios" ? (
+                <IOSForm value={ios} onChange={setIOS} />
+              ) : activeTab === "adb" ? (
+                <AdbDeviceList
+                  devices={adbDevices}
+                  selectedDevice={selectedAdbDevice}
+                  onSelect={setSelectedAdbDevice}
+                  loading={isRefreshing}
+                  manualAdbPath={manualAdbPath}
+                  manualAddress={manualAddress}
+                  manualConfig={manualConfig}
+                  manualName={manualName}
+                  onManualAdbPathChange={setManualAdbPath}
+                  onManualAddressChange={setManualAddress}
+                  onManualConfigChange={setManualConfig}
+                  onManualNameChange={setManualName}
                 />
+              ) : activeTab === "win32" ? (
                 <Win32WindowList
                   windows={win32Windows}
                   selectedWindow={selectedWin32Window}
                   onSelect={setSelectedWin32Window}
                   loading={isRefreshing}
-                  platform="macos"
                 />
+              ) : activeTab === "playcover" ? (
+                <PlayCoverForm
+                  address={playCoverAddress}
+                  uuid={playCoverUUID}
+                  name={playCoverName}
+                  onAddressChange={setPlayCoverAddress}
+                  onUuidChange={setPlayCoverUUID}
+                  onNameChange={setPlayCoverName}
+                />
+              ) : activeTab === "linux" ? (
+                <LinuxForm
+                  options={linuxOptions}
+                  onOptionsChange={setLinuxOptions}
+                  sockets={linuxSockets}
+                  selectedSocket={selectedLinuxSocket}
+                  onSelect={setSelectedLinuxSocket}
+                  manualPath={linuxSocketPath}
+                  onManualPathChange={setLinuxSocketPath}
+                  useWin32VkCode={linuxUseWin32VkCode}
+                  onUseWin32VkCodeChange={setLinuxUseWin32VkCode}
+                  loading={isRefreshing}
+                />
+              ) : activeTab === "macos" ? (
+                <>
+                  <MacOSForm
+                    screencapMethod={macosScreencap}
+                    inputMethod={macosInput}
+                    screencapMethods={MACOS_DEFAULT_METHODS.screencap}
+                    inputMethods={MACOS_DEFAULT_METHODS.input}
+                    onScreencapMethodChange={setMacosScreencap}
+                    onInputMethodChange={setMacosInput}
+                  />
+                  <Win32WindowList
+                    windows={win32Windows}
+                    selectedWindow={selectedWin32Window}
+                    onSelect={setSelectedWin32Window}
+                    loading={isRefreshing}
+                    platform="macos"
+                  />
+                </>
+              ) : activeTab === "harmonyos" ? (
+                <HarmonyOSForm value={harmonyos} onChange={setHarmonyOS} />
+              ) : activeTab === "ipc" ? (
+                <IPCForm value={ipc} onChange={setIPC} />
+              ) : activeTab === "custom" ? (
+                <CustomForm value={customController} onChange={setCustomController} />
+              ) : (
+                <GamepadForm
+                  gamepadType={gamepadType}
+                  hwnd={gamepadHwnd}
+                  screencap={gamepadScreencap}
+                  onTypeChange={setGamepadType}
+                  onHwndChange={setGamepadHwnd}
+                  onScreencapChange={setGamepadScreencap}
+                />
+              )}
+            </div>
+          </div>
+
+          {/* 底部固定操作栏 */}
+          <div
+            style={{
+              flexShrink: 0,
+              padding: "12px 16px",
+              borderTop: `1px solid ${token.colorBorderSecondary}`,
+              backgroundColor: token.colorBgContainer,
+              display: "flex",
+              gap: 8,
+            }}
+          >
+            {connectionStatus === "connected" ? (
+              <>
+                {canRefresh && (
+                  <Tooltip title="刷新设备列表">
+                    <Button
+                      icon={<ReloadOutlined spin={isRefreshing} />}
+                      onClick={handleRefresh}
+                      loading={isRefreshing}
+                      aria-label="刷新设备列表"
+                    />
+                  </Tooltip>
+                )}
+                {hasChanges && (
+                  <Button
+                    type="primary"
+                    icon={<SwapOutlined />}
+                    onClick={handleConnect}
+                    disabled={!canConnect}
+                    loading={isApplying}
+                    style={{ flex: 1 }}
+                  >
+                    应用并重连
+                  </Button>
+                )}
+                <Button
+                  type="primary"
+                  danger
+                  icon={<DisconnectOutlined />}
+                  onClick={handleDisconnect}
+                  disabled={isApplying || executionBusy}
+                  style={{
+                    flex: !hasChanges ? 1 : undefined,
+                  }}
+                >
+                  断开连接
+                </Button>
               </>
-            ) : activeTab === "harmonyos" ? (
-              <HarmonyOSForm value={harmonyos} onChange={setHarmonyOS} />
-            ) : activeTab === "ipc" ? (
-              <IPCForm value={ipc} onChange={setIPC} />
-            ) : activeTab === "custom" ? (
-              <CustomForm value={customController} onChange={setCustomController} />
             ) : (
-              <GamepadForm
-                gamepadType={gamepadType}
-                hwnd={gamepadHwnd}
-                screencap={gamepadScreencap}
-                onTypeChange={setGamepadType}
-                onHwndChange={setGamepadHwnd}
-                onScreencapChange={setGamepadScreencap}
-              />
+              <>
+                <Button
+                  type="primary"
+                  icon={<ApiOutlined />}
+                  onClick={handleConnect}
+                  loading={connectionStatus === "connecting" || isApplying}
+                  disabled={!canConnect}
+                  style={{ flex: 1 }}
+                >
+                  连接设备
+                </Button>
+                {canRefresh && (
+                  <Button
+                    icon={<ReloadOutlined spin={isRefreshing} />}
+                    onClick={handleRefresh}
+                    loading={isRefreshing}
+                  >
+                    刷新
+                  </Button>
+                )}
+              </>
             )}
           </div>
         </div>

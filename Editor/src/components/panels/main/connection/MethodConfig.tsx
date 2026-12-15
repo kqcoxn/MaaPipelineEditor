@@ -1,5 +1,5 @@
-import { memo, useMemo } from "react";
-import { Alert, Select, Typography } from "antd";
+import { memo, useMemo, type ReactNode } from "react";
+import { Alert, Select, Tooltip, Typography, theme } from "antd";
 import type { AdbDevice, Win32Window } from "@/stores/connection/mfwStore";
 
 import type { ControllerTab } from "./connectionForm";
@@ -36,6 +36,7 @@ export const MethodConfig = memo(
     onInputChange,
     isAdbManualMode = false,
   }: MethodConfigProps) => {
+    const { token } = theme.useToken();
     const usesInterception =
       activeTab === "win32" && customInput === "Interception";
 
@@ -117,35 +118,50 @@ export const MethodConfig = memo(
       allMethods,
     ]);
 
-    // 仅 ADB 与 Win32 显示顶部方法配置区
+    // 仅 ADB 与 Win32 显示方法配置区
     if (activeTab !== "adb" && activeTab !== "win32") {
       return null;
     }
 
+    const renderMaxTagPlaceholder = (omittedValues: Array<{ label?: ReactNode; value?: string | number }>) => (
+      <Tooltip
+        title={omittedValues
+          .map((item) => String(item.label ?? item.value ?? ""))
+          .filter(Boolean)
+          .join("、")}
+      >
+        <span>+{omittedValues.length}</span>
+      </Tooltip>
+    );
+
     return (
       <div
         style={{
-          padding: "16px 24px",
-          backgroundColor: "#fafafa",
-          borderBottom: "1px solid #f0f0f0",
+          padding: "10px 12px",
+          backgroundColor: token.colorFillAlter,
+          border: `1px solid ${token.colorBorderSecondary}`,
+          borderRadius: 8,
         }}
       >
-        <div style={{ display: "flex", gap: 12 }}>
-          <div style={{ flex: 1 }}>
+        <div style={{ display: "flex", gap: 10 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
             <Text
               type="secondary"
               style={{
                 fontSize: 12,
-                marginBottom: 6,
+                marginBottom: 4,
                 display: "block",
               }}
             >
-              截图方法 {activeTab === "adb" && "(可多选)"}
+              截图方法 {activeTab === "adb" && "(多选)"}
             </Text>
             <Select
               mode={activeTab === "adb" ? "multiple" : undefined}
+              maxTagCount={activeTab === "adb" ? "responsive" : undefined}
+              maxTagPlaceholder={activeTab === "adb" ? renderMaxTagPlaceholder : undefined}
               placeholder="自动选择"
               allowClear
+              popupMatchSelectWidth={false}
               value={customScreencap}
               onChange={onScreencapChange}
               style={{ width: "100%" }}
@@ -162,21 +178,24 @@ export const MethodConfig = memo(
               }
             />
           </div>
-          <div style={{ flex: 1 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
             <Text
               type="secondary"
               style={{
                 fontSize: 12,
-                marginBottom: 6,
+                marginBottom: 4,
                 display: "block",
               }}
             >
-              输入方法 {activeTab === "adb" && "(可多选)"}
+              输入方法 {activeTab === "adb" && "(多选)"}
             </Text>
             <Select
               mode={activeTab === "adb" ? "multiple" : undefined}
+              maxTagCount={activeTab === "adb" ? "responsive" : undefined}
+              maxTagPlaceholder={activeTab === "adb" ? renderMaxTagPlaceholder : undefined}
               placeholder="自动选择"
               allowClear
+              popupMatchSelectWidth={false}
               value={customInput}
               onChange={onInputChange}
               style={{ width: "100%" }}
@@ -194,19 +213,40 @@ export const MethodConfig = memo(
             />
           </div>
         </div>
-        {activeTab === "win32" && <div style={{ marginTop: 12 }}>
-          <Text type="secondary">键盘输入方式</Text>
-          <Select aria-label="键盘输入方式" style={{ width: "100%" }} value={customKeyboard} onChange={onKeyboardChange}
-            options={selectedDeviceMethods.input.filter((name) => name !== "AnchoredTouch").map((name) => ({ value: name, label: name }))} />
-          {customInput === "AnchoredTouch" && <Alert type="info" showIcon title="AnchoredTouch 仅支持点击和滑动，不支持滚轮。需要 Windows 10 1809 或更新系统；目标窗口遮挡时可能短暂闪烁。" />}
-        </div>}
+        {activeTab === "win32" && (
+          <div style={{ marginTop: 10 }}>
+            <Text
+              type="secondary"
+              style={{ fontSize: 12, marginBottom: 4, display: "block" }}
+            >
+              键盘输入方式
+            </Text>
+            <Select
+              aria-label="键盘输入方式"
+              style={{ width: "100%" }}
+              value={customKeyboard}
+              onChange={onKeyboardChange}
+              options={selectedDeviceMethods.input
+                .filter((name) => name !== "AnchoredTouch")
+                .map((name) => ({ value: name, label: name }))}
+            />
+            {customInput === "AnchoredTouch" && (
+              <Alert
+                type="info"
+                showIcon
+                style={{ marginTop: 8 }}
+                title="AnchoredTouch 仅支持点击和滑动，不支持滚轮。需要 Windows 10 1809 或更新系统；目标窗口遮挡时可能短暂闪烁。"
+              />
+            )}
+          </div>
+        )}
         {usesInterception && (
           <Alert
             type="warning"
             showIcon
             title="Interception 驱动要求"
             description="需要安装 Interception 驱动，并以不低于目标程序的权限运行。鼠标和按键操作通过驱动发送，文本输入仍使用系统 Unicode 输入。"
-            style={{ marginTop: 12 }}
+            style={{ marginTop: 10 }}
           />
         )}
       </div>

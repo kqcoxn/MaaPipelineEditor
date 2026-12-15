@@ -145,6 +145,7 @@ export const updateLogs: UpdateLogItem[] = [
       perfs: [
         "按调试产物策略精细控制识别原图与绘制图采集开关，减少非调试运行与长时间调试的内存开销",
         "诊断日志导出兼容 MaaFramework 新的 .log.gz 轮转备份命名与 MaaTrace 会话文件（events.jsonl）",
+        "优化连接器面板布局与交互体验",
       ],
       maafw: [
         "全面适配 MaaFramework v6.0.0 与 v6.1.0-beta.2，Go Binding 升级至 v4.1.0",
@@ -161,9 +162,7 @@ export const updateLogs: UpdateLogItem[] = [
     type: "feature",
     maafwVersion: "5.16.1",
     updates: {
-      features: [
-        "🍎 新增 iOS 真机控制器，支持 iPhone / iPad 连接与调试",
-      ],
+      features: ["🍎 新增 iOS 真机控制器，支持 iPhone / iPad 连接与调试"],
       fixes: ["修复前后端通信协议版本未同步更新的问题"],
       maafw: [
         "支持 PI iOS 控制器配置",

@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo } from "react";
 import { Button, Select, Tooltip, Typography } from "antd";
-import { ReloadOutlined, DesktopOutlined } from "@ant-design/icons";
+import { ReloadOutlined, DesktopOutlined, QuestionCircleOutlined } from "@ant-design/icons";
 import { useMFWStore, type AdbVirtualDisplay } from "@/stores/connection/mfwStore";
 import { mfwProtocol } from "@/services/server";
 
@@ -190,11 +190,13 @@ export const VirtualDisplaySelect = memo(
 
     const footerNote =
       error || (loaded && !loading && displays.length === 0 ? EMPTY_HINT : null);
-    const hint =
+    const helpTooltip =
+      "仅手动截图工具生效，遵循全局截图分辨率设置，即时切换无需重连（依赖系统 SurfaceFlinger / screencap 支持）";
+    const statusError =
       error ||
       (isStale
         ? "当前虚拟显示器已失效，请刷新并重新选择或切回默认屏幕"
-        : "仅手动截图工具生效，遵循全局截图分辨率设置，即时切换无需重连（依赖系统 SurfaceFlinger / screencap 支持）");
+        : null);
 
     return (
       <div
@@ -202,7 +204,7 @@ export const VirtualDisplaySelect = memo(
           display: "flex",
           flexDirection: compact ? "row" : "column",
           alignItems: compact ? "center" : "stretch",
-          gap: 6,
+          gap: 4,
         }}
       >
         <div
@@ -223,12 +225,24 @@ export const VirtualDisplaySelect = memo(
               />
             </Tooltip>
           ) : (
-            <Typography.Text
-              type="secondary"
-              style={{ fontSize: 12, whiteSpace: "nowrap", flexShrink: 0 }}
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+              }}
             >
-              截图目标
-            </Typography.Text>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                截图目标
+              </Typography.Text>
+              <Tooltip title={helpTooltip}>
+                <QuestionCircleOutlined
+                  style={{ fontSize: 12, color: "#8c8c8c", cursor: "help" }}
+                />
+              </Tooltip>
+            </span>
           )}
           <Select
             aria-label="截图目标"
@@ -271,12 +285,12 @@ export const VirtualDisplaySelect = memo(
             />
           </Tooltip>
         </div>
-        {!compact && (
+        {!compact && statusError && (
           <Typography.Text
-            type={error || isStale ? "danger" : "secondary"}
+            type="danger"
             style={{ fontSize: 12 }}
           >
-            {hint}
+            {statusError}
           </Typography.Text>
         )}
       </div>
