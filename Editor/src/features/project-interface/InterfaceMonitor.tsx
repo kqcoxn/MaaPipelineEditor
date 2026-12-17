@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Empty, Switch } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
+import { saveFileWithPicker } from "@/utils/file/saveFile";
+import { message } from "@/utils/ui/antdAppApi";
 import { useInterfaceRunStore } from "./interfaceRunStore";
 import { InterfaceViewport } from "./InterfaceViewport";
 import styles from "./InterfaceMonitor.module.less";
@@ -13,9 +15,18 @@ export function InterfaceMonitor() {
   useEffect(() => { if (follow && output.current) output.current.scrollTop = output.current.scrollHeight; }, [run?.sequence, follow]);
   const exportLogs = () => {
     const text = logs.map(log => log.message).join("\n");
-    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
-    const link = document.createElement("a"); link.href = url; link.download = `interface-${run?.runId ?? "logs"}.log`; link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void saveFileWithPicker({
+      suggestedName: `interface-${run?.runId ?? "logs"}.log`,
+      title: "导出运行日志",
+      fileType: {
+        description: "日志文件",
+        mimeType: "text/plain",
+        extensions: [".log", ".txt"],
+      },
+      getBlob: () => new Blob([text], { type: "text/plain;charset=utf-8" }),
+    }).catch(error => {
+      message.error(`日志导出失败：${error instanceof Error ? error.message : String(error)}`);
+    });
   };
   return <aside className={styles.monitor} aria-label="运行监视器">
     <InterfaceViewport />

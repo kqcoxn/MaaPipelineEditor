@@ -10,6 +10,8 @@
     "allow-desktop-heartbeat",
     "allow-desktop-save-path",
     "allow-desktop-save-archive",
+    "allow-desktop-save-file",
+    "allow-desktop-open-file",
     "allow-desktop-pick-path",
     "allow-open-link"
   ]

@@ -1,3 +1,5 @@
+import { desktopContext } from "@/features/desktop/host";
+import { openFileWithPicker } from "@/utils/file/openFile";
 import { message, modal } from "@/utils/ui/antdAppApi";
 import { Button, Dropdown } from "antd";
 import type { MenuProps } from "antd";
@@ -89,6 +91,38 @@ function ImportButton() {
     });
   };
 
+  const importPipelineText = async (text: string) => {
+    try {
+      const success = await pipelineToFlow({ pString: text });
+      if (success) {
+        message.success("从文件导入 Pipeline 成功");
+      }
+    } catch (err) {
+      message.error("文件导入失败,请检查文件格式");
+      console.error(err);
+    }
+  };
+
+  const importConfigText = async (text: string) => {
+    try {
+      const mpeConfig = JSON.parse(text);
+      const currentPipeline = flowToPipeline();
+      const mergedPipeline = mergePipelineAndConfig(
+        currentPipeline,
+        mpeConfig,
+      );
+      const success = await pipelineToFlow({
+        pString: JSON.stringify(mergedPipeline),
+      });
+      if (success) {
+        message.success("从文件导入配置成功");
+      }
+    } catch (err) {
+      message.error("配置文件导入失败");
+      console.error(err);
+    }
+  };
+
   const handleImportFromFile = () => {
     if (wsConnected) {
       setStatus("showLocalFilePanel", true);
@@ -96,6 +130,22 @@ function ImportButton() {
     }
 
     confirmImport(() => {
+      if (desktopContext) {
+        void openFileWithPicker({
+          title: "导入 Pipeline 文件",
+          filterName: "JSON 文件",
+          extensions: [".json", ".jsonc"],
+        })
+          .then(async (result) => {
+            if (result.status !== "selected") return;
+            await importPipelineText(await result.file.text());
+          })
+          .catch((err) => {
+            message.error("文件导入失败,请检查文件格式");
+            console.error(err);
+          });
+        return;
+      }
       fileInputRef.current?.click();
     });
   };
@@ -126,6 +176,22 @@ function ImportButton() {
 
   const handleImportConfigFromFile = () => {
     confirmImport(() => {
+      if (desktopContext) {
+        void openFileWithPicker({
+          title: "导入配置文件",
+          filterName: "MPE 配置文件",
+          extensions: [".json"],
+        })
+          .then(async (result) => {
+            if (result.status !== "selected") return;
+            await importConfigText(await result.file.text());
+          })
+          .catch((err) => {
+            message.error("配置文件导入失败");
+            console.error(err);
+          });
+        return;
+      }
       configFileInputRef.current?.click();
     });
   };
@@ -133,16 +199,7 @@ function ImportButton() {
   const onFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      try {
-        const text = await file.text();
-        const success = await pipelineToFlow({ pString: text });
-        if (success) {
-          message.success("从文件导入 Pipeline 成功");
-        }
-      } catch (err) {
-        message.error("文件导入失败,请检查文件格式");
-        console.error(err);
-      }
+      await importPipelineText(await file.text());
       e.target.value = "";
     }
   };
@@ -150,24 +207,7 @@ function ImportButton() {
   const onConfigFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      try {
-        const text = await file.text();
-        const mpeConfig = JSON.parse(text);
-        const currentPipeline = flowToPipeline();
-        const mergedPipeline = mergePipelineAndConfig(
-          currentPipeline,
-          mpeConfig,
-        );
-        const success = await pipelineToFlow({
-          pString: JSON.stringify(mergedPipeline),
-        });
-        if (success) {
-          message.success("从文件导入配置成功");
-        }
-      } catch (err) {
-        message.error("配置文件导入失败");
-        console.error(err);
-      }
+      await importConfigText(await file.text());
       e.target.value = "";
     }
   };

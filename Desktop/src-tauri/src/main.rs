@@ -8,6 +8,7 @@ mod desktop_update;
 mod diagnostics;
 mod engine;
 mod exports;
+mod file_io;
 mod log_text;
 mod logs;
 mod path_picker;
@@ -123,6 +124,8 @@ fn main() {
             commands::desktop_heartbeat,
             commands::desktop_save_path,
             exports::desktop_save_archive,
+            file_io::desktop_save_file,
+            file_io::desktop_open_file,
             path_picker::desktop_pick_path,
             logs::list_logs,
             logs::read_log,

@@ -1,6 +1,6 @@
 import { recordPipelineExport } from "@/features/achievements/exportEvents";
 import { message } from "@/utils/ui/antdAppApi";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Modal, Form, Input, Select, Radio } from "antd";
 import { FileOutlined, DownloadOutlined } from "@ant-design/icons";
 import { useFileStore } from "@/stores/project/fileStore";
@@ -10,6 +10,7 @@ import {
   flowToSeparatedStrings,
   getConfigFileName,
 } from "../../core/parser";
+import { saveFileWithPicker } from "../../utils/file/saveFile";
 
 interface ExportFileModalProps {
   visible: boolean;
@@ -25,6 +26,8 @@ export const ExportFileModal: React.FC<ExportFileModalProps> = ({
   const [exportTarget, setExportTarget] = useState<
     "pipeline" | "config" | "both"
   >("both");
+  const [isExporting, setIsExporting] = useState(false);
+  const exportingRef = useRef(false);
 
   const currentFileName = useFileStore((state) => state.currentFile.fileName);
   const configHandlingMode = useConfigStore(
@@ -114,12 +117,19 @@ export const ExportFileModal: React.FC<ExportFileModalProps> = ({
   };
 
   const handleOk = async () => {
+    if (exportingRef.current) return;
+
+    const rawFileName = String(form.getFieldValue("fileName") ?? "");
+    const format = String(form.getFieldValue("format") ?? "json");
+    if (!validateFileName(rawFileName)) {
+      await form.validateFields().catch(() => {});
+      return;
+    }
+
+    const trimmedName = rawFileName.trim();
+    exportingRef.current = true;
+    setIsExporting(true);
     try {
-      const values = await form.validateFields();
-      const { fileName, format } = values;
-
-      const trimmedName = fileName.trim();
-
       if (configHandlingMode === "separated") {
         // 分离模式导出
         const { pipelineString, configString } = flowToSeparatedStrings();
@@ -127,12 +137,14 @@ export const ExportFileModal: React.FC<ExportFileModalProps> = ({
         const configFileName = getConfigFileName(pipelineFileName);
 
         if (exportTarget === "both" || exportTarget === "pipeline") {
-          await exportFile(pipelineFileName, pipelineString, format);
+          const saved = await exportFile(pipelineFileName, pipelineString, format);
+          if (!saved) return;
           if (exportTarget === "pipeline") recordPipelineExport(pipelineString);
         }
 
         if (exportTarget === "both" || exportTarget === "config") {
-          await exportFile(configFileName, configString, "json");
+          const saved = await exportFile(configFileName, configString, "json");
+          if (!saved) return;
           if (exportTarget === "both") recordPipelineExport(pipelineString, "separated");
         }
 
@@ -146,7 +158,8 @@ export const ExportFileModal: React.FC<ExportFileModalProps> = ({
       } else {
         // 集成模式导出
         const content = flowToPipelineString();
-        await exportFile(`${trimmedName}.${format}`, content, format);
+        const saved = await exportFile(`${trimmedName}.${format}`, content, format);
+        if (!saved) return;
         recordPipelineExport(content);
         message.success(`已导出 ${trimmedName}.${format}`);
       }
@@ -154,6 +167,12 @@ export const ExportFileModal: React.FC<ExportFileModalProps> = ({
       onCancel();
     } catch (error) {
       console.error("[ExportFileModal] Failed to export file:", error);
+      message.error(
+        `导出失败: ${error instanceof Error ? error.message : String(error)}`
+      );
+    } finally {
+      exportingRef.current = false;
+      setIsExporting(false);
     }
   };
 
@@ -162,48 +181,18 @@ export const ExportFileModal: React.FC<ExportFileModalProps> = ({
     fullFileName: string,
     content: string,
     format: string
-  ) => {
-    // 检查是否支持 File System Access API
-    if ("showSaveFilePicker" in window) {
-      try {
-        // 使用 File System Access API 选择保存位置
-        const handle = await (window as any).showSaveFilePicker({
-          suggestedName: fullFileName,
-          types: [
-            {
-              description: "JSON Files",
-              accept: {
-                "application/json": [`.${format}`],
-              },
-            },
-          ],
-        });
-
-        // 创建可写流并写入内容
-        const writable = await handle.createWritable();
-        await writable.write(content);
-        await writable.close();
-        return;
-      } catch (err: any) {
-        // 用户取消选择
-        if (err.name === "AbortError") {
-          throw err;
-        }
-        console.warn(
-          "[ExportFileModal] File System Access API failed, fallback to download:",
-          err
-        );
-      }
-    }
-
-    // 降级使用传统下载方式
-    const blob = new Blob([content], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = fullFileName;
-    a.click();
-    URL.revokeObjectURL(url);
+  ): Promise<boolean> => {
+    const result = await saveFileWithPicker({
+      suggestedName: fullFileName,
+      title: "导出文件",
+      fileType: {
+        description: "JSON Files",
+        mimeType: "application/json",
+        extensions: [`.${format}`],
+      },
+      getBlob: () => new Blob([content], { type: "application/json" }),
+    });
+    return result.status === "saved";
   };
 
   const handleCancel = () => {
@@ -225,8 +214,9 @@ export const ExportFileModal: React.FC<ExportFileModalProps> = ({
       onCancel={handleCancel}
       okText="导出"
       cancelText="取消"
+      confirmLoading={isExporting}
       okButtonProps={{
-        disabled: !previewFileName,
+        disabled: !previewFileName || isExporting,
       }}
       width={400}
     >

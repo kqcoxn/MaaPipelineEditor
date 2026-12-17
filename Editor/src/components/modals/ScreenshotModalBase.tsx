@@ -1,4 +1,6 @@
+import { desktopContext } from "@/features/desktop/host";
 import { emitAchievementEvent } from "@/features/achievements/bus";
+import { openFileWithPicker } from "@/utils/file/openFile";
 import { message } from "@/utils/ui/antdAppApi";
 import { memo, useState, useCallback, useEffect, useRef } from "react";
 import type { ReactNode } from "react";
@@ -66,6 +68,7 @@ interface ScreenshotModalBaseProps {
   // 确认按钮
   confirmText?: string;
   confirmDisabled?: boolean;
+  confirmLoading?: boolean;
   onConfirm: () => void;
 
   // 额外按钮（渲染在确认按钮之前）
@@ -99,6 +102,7 @@ export const ScreenshotModalBase = memo(
     previewFooter,
     confirmText = "确定",
     confirmDisabled = false,
+    confirmLoading = false,
     onConfirm,
     extraButtons,
     renderToolbar,
@@ -240,10 +244,40 @@ export const ScreenshotModalBase = memo(
       void requestScreenshot(nextDisplayId);
     }, [requestScreenshot]);
 
+    const applyUploadedImage = useCallback((dataUrl: string) => {
+      requestAbortControllerRef.current?.abort();
+      screenshotSourceRef.current = "upload";
+      setScreenshot(dataUrl);
+      setScreenshotError(null);
+      setImageLoaded(false);
+      onScreenshotChangeRef.current?.(dataUrl, "upload");
+    }, []);
+
     // 上传本地图片作为底图
     const handleUploadClick = useCallback(() => {
+      if (desktopContext) {
+        void openFileWithPicker({
+          title: "选择本地图片",
+          filterName: "图片文件",
+          extensions: [".png", ".jpg", ".jpeg", ".bmp", ".webp"],
+        })
+          .then(async (result) => {
+            if (result.status !== "selected") return;
+            if (!result.file.mimeType.startsWith("image/")) {
+              message.warning("请选择图片文件");
+              return;
+            }
+            applyUploadedImage(await result.file.dataUrl());
+          })
+          .catch((error) => {
+            message.error(
+              error instanceof Error ? `图片读取失败：${error.message}` : "图片读取失败",
+            );
+          });
+        return;
+      }
       fileInputRef.current?.click();
-    }, []);
+    }, [applyUploadedImage]);
 
     const handleFileChange = useCallback(
       (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -260,19 +294,14 @@ export const ScreenshotModalBase = memo(
         requestAbortControllerRef.current?.abort();
         const reader = new FileReader();
         reader.onload = () => {
-          const dataUrl = reader.result as string;
-          screenshotSourceRef.current = "upload";
-          setScreenshot(dataUrl);
-          setScreenshotError(null);
-          setImageLoaded(false);
-          onScreenshotChangeRef.current?.(dataUrl, "upload");
+          applyUploadedImage(reader.result as string);
         };
         reader.onerror = () => {
           message.error("图片读取失败");
         };
         reader.readAsDataURL(file);
       },
-      [],
+      [applyUploadedImage],
     );
 
     // 每次打开时重新截图（已连接设备时自动截一张；未连接则等待上传）
@@ -625,7 +654,8 @@ export const ScreenshotModalBase = memo(
                     type={boundedLayout ? "default" : "primary"}
                     icon={boundedLayout ? <CloseOutlined /> : <CheckOutlined />}
                     onClick={onConfirm}
-                    disabled={confirmDisabled}
+                    loading={confirmLoading}
+                    disabled={confirmDisabled || confirmLoading}
                     size={boundedLayout ? undefined : "small"}
                   >
                     {confirmText}

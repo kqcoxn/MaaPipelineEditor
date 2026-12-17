@@ -1,4 +1,6 @@
 import { message, modal } from "@/utils/ui/antdAppApi";
+import { openFileWithPicker } from "@/utils/file/openFile";
+import { saveFileWithPicker } from "@/utils/file/saveFile";
 import { memo, useCallback, useState } from "react";
 import { App as AntdApp, Button } from "antd";
 import {
@@ -114,7 +116,7 @@ const ExportConfigRenderer = memo(() => {
     (state) => state.exportTemplates,
   );
 
-  const handleExport = () => {
+  const handleExport = async () => {
     const exportableConfigs = getExportableConfigs(configs, []);
     const customTemplates = exportTemplates();
 
@@ -127,22 +129,31 @@ const ExportConfigRenderer = memo(() => {
     };
 
     const indent = useConfigStore.getState().configs.jsonIndent;
-    const blob = new Blob([JSON.stringify(exportData, null, indent)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `mpe-config-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const jsonText = JSON.stringify(exportData, null, indent);
+    try {
+      const result = await saveFileWithPicker({
+        suggestedName: `mpe-config-${new Date().toISOString().slice(0, 10)}.json`,
+        title: "导出配置",
+        fileType: {
+          description: "JSON 配置文件",
+          mimeType: "application/json",
+          extensions: [".json"],
+        },
+        getBlob: () => new Blob([jsonText], { type: "application/json" }),
+      });
+      if (result.status === "cancelled") return;
 
-    const templateCount = customTemplates.length;
-    const msg =
-      templateCount > 0
-        ? `配置导出成功（包含 ${templateCount} 个自定义模板）`
-        : "配置导出成功";
-    message.success(msg);
+      const templateCount = customTemplates.length;
+      const msg =
+        templateCount > 0
+          ? `配置导出成功（包含 ${templateCount} 个自定义模板）`
+          : "配置导出成功";
+      message.success(msg);
+    } catch (error) {
+      message.error(
+        `配置导出失败: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   };
 
   return (
@@ -159,52 +170,51 @@ const ImportConfigRenderer = memo(() => {
     (state) => state.importTemplates,
   );
 
-  const handleImport = () => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".json";
-    input.onchange = async (e) => {
-      const file = (e.target as HTMLInputElement).files?.[0];
-      if (!file) return;
+  const handleImport = async () => {
+    try {
+      const result = await openFileWithPicker({
+        title: "导入配置",
+        filterName: "JSON 配置文件",
+        mimeType: "application/json",
+        extensions: [".json"],
+      });
+      if (result.status !== "selected") return;
 
-      try {
-        const text = await file.text();
-        const data = JSON.parse(text);
+      const text = await result.file.text();
+      const data = JSON.parse(text);
 
-        if (!data.configs || typeof data.configs !== "object") {
-          message.error("无效的配置文件格式");
-          return;
-        }
-
-        replaceConfig(data.configs);
-
-        // 成就数据合并导入，合并后回溯补发达标成就
-        if (data.achievements && typeof data.achievements === "object") {
-          const changed = useAchievementStore
-            .getState()
-            .importData(data.achievements);
-          if (changed) reevaluateAchievements();
-        }
-
-        let templateImportSuccess = false;
-        let templateCount = 0;
-        if (data.customTemplates && Array.isArray(data.customTemplates)) {
-          templateCount = data.customTemplates.length;
-          templateImportSuccess = importTemplates(data.customTemplates);
-        }
-
-        if (templateCount > 0 && templateImportSuccess) {
-          message.success(`配置导入成功（包含 ${templateCount} 个自定义模板）`);
-        } else if (templateCount > 0 && !templateImportSuccess) {
-          message.warning("配置导入成功，但自定义模板导入失败");
-        } else {
-          message.success("配置导入成功");
-        }
-      } catch {
-        message.error("配置文件解析失败");
+      if (!data.configs || typeof data.configs !== "object") {
+        message.error("无效的配置文件格式");
+        return;
       }
-    };
-    input.click();
+
+      replaceConfig(data.configs);
+
+      // 成就数据合并导入，合并后回溯补发达标成就
+      if (data.achievements && typeof data.achievements === "object") {
+        const changed = useAchievementStore
+          .getState()
+          .importData(data.achievements);
+        if (changed) reevaluateAchievements();
+      }
+
+      let templateImportSuccess = false;
+      let templateCount = 0;
+      if (data.customTemplates && Array.isArray(data.customTemplates)) {
+        templateCount = data.customTemplates.length;
+        templateImportSuccess = importTemplates(data.customTemplates);
+      }
+
+      if (templateCount > 0 && templateImportSuccess) {
+        message.success(`配置导入成功（包含 ${templateCount} 个自定义模板）`);
+      } else if (templateCount > 0 && !templateImportSuccess) {
+        message.warning("配置导入成功，但自定义模板导入失败");
+      } else {
+        message.success("配置导入成功");
+      }
+    } catch {
+      message.error("配置文件解析失败");
+    }
   };
 
   return (

@@ -53,6 +53,8 @@ fn main() {
             "desktop_heartbeat",
             "desktop_save_path",
             "desktop_save_archive",
+            "desktop_save_file",
+            "desktop_open_file",
             "desktop_pick_path",
             "list_logs",
             "read_log",

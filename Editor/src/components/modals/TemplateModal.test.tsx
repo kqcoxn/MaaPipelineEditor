@@ -36,7 +36,7 @@ vi.mock("./ScreenshotModalBase", () => ({
         props.onScreenshotChange?.("data:image/png;base64,bmV3", "device");
         props.onImageLoaded?.(new Image(20, 15));
       }}>截图</button>
-      <button disabled={props.confirmDisabled} onClick={props.onConfirm}>保存模板</button>
+      <button disabled={props.confirmDisabled || props.confirmLoading} onClick={props.onConfirm}>保存模板</button>
     </>
   ),
 }));
@@ -120,5 +120,48 @@ describe("TemplateModal 同路径保存", () => {
     expect(screen.getByAltText("模板预览")).toHaveAttribute("src", "blob:new");
     expect(useLocalFileStore.getState().getImageCache("menu.png")?.dataUrl).toBe("data:image/png;base64,bmV3");
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:old");
+  });
+
+  it("保存时先同步呼出保存框并拦截连续点击并发触发", async () => {
+    const order: string[] = [];
+    let resolvePicker!: (value: unknown) => void;
+    const picker = vi.fn(() => {
+      order.push("picker");
+      return new Promise((resolve) => {
+        resolvePicker = resolve;
+      });
+    });
+    vi.stubGlobal("showSaveFilePicker", picker);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((callback) => {
+      order.push("toBlob");
+      callback(new Blob(["new"]));
+    });
+
+    render(<TemplateModal open onClose={() => {}} onConfirm={() => {}} initialROI={[0, 0, 20, 15]} />);
+    fireEvent.click(screen.getByText("截图"));
+
+    const saveButton = screen.getByText("保存模板");
+    fireEvent.click(saveButton);
+    fireEvent.click(saveButton);
+    fireEvent.click(saveButton);
+
+    expect(picker).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(["picker"]);
+    expect(saveButton).toBeDisabled();
+
+    await act(async () => {
+      resolvePicker({
+        name: "menu.png",
+        createWritable: async () => ({
+          write: async () => { writes += 1; },
+          close: async () => { savedContent = "new"; },
+        }),
+      });
+      await vi.advanceTimersByTimeAsync(600);
+    });
+
+    expect(order).toEqual(["picker", "toBlob"]);
+    expect(writes).toBe(1);
+    expect(saveButton).not.toBeDisabled();
   });
 });

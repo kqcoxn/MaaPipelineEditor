@@ -7,6 +7,7 @@
 import LZString from "lz-string";
 import { message } from "@/utils/ui/antdAppApi";
 import { flowToPipeline, pipelineToFlow } from "../../core/parser";
+import { openFileWithPicker } from "../file/openFile";
 
 // URL 参数名
 const SHARE_PARAM = "shared";
@@ -273,29 +274,20 @@ function clearShareParam(): void {
 export async function importFromLocalFile(
   startIn?: StartInDirectory,
 ): Promise<boolean> {
-  // 检查浏览器是否支持 File System Access API
-  if (!("showOpenFilePicker" in window)) {
-    message.warning("当前浏览器不支持文件选择功能，请使用 Chrome/Edge 浏览器");
-    return false;
-  }
-
   try {
-    // 打开文件选择器
-    const [fileHandle] = await (window as any).showOpenFilePicker({
+    const result = await openFileWithPicker({
+      title: "导入 Pipeline 文件",
+      filterName: "JSON Files",
+      mimeType: "application/json",
+      extensions: [".json", ".jsonc"],
       startIn: startIn || "downloads",
-      types: [
-        {
-          description: "JSON Files",
-          accept: {
-            "application/json": [".json", ".jsonc"],
-          },
-        },
-      ],
-      multiple: false,
+      preferNativePicker: true,
     });
+    if (result.status === "cancelled") {
+      return false;
+    }
 
-    // 读取文件内容
-    const file = await fileHandle.getFile();
+    const { file } = result;
     const content = await file.text();
 
     // 解析 JSON
@@ -327,11 +319,7 @@ export async function importFromLocalFile(
       message.error("文件导入失败");
       return false;
     }
-  } catch (err: any) {
-    // 用户取消选择不显示错误
-    if (err?.name === "AbortError") {
-      return false;
-    }
+  } catch (err: unknown) {
     console.error("[shareHelper] 导入文件失败:", err);
     message.error("导入文件失败");
     return false;

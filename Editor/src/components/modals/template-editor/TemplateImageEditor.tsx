@@ -4,6 +4,7 @@ import { useCanvasViewport } from "@/hooks/useCanvasViewport";
 import { resourceProtocol } from "@/services/server";
 import { useWSStore } from "@/stores/connection/wsStore";
 import { useLocalFileStore, type ImageCacheItem } from "@/stores/project/localFileStore";
+import { dataUrlToBlob, saveFileWithPicker } from "@/utils/file/saveFile";
 import { message, modal } from "@/utils/ui/antdAppApi";
 import { cropBetween, exportTemplate, renderTemplate, type Point, type Stroke, type TemplateEdit } from "./imageEditing";
 import styles from "./templateImageEditor.module.less";
@@ -121,12 +122,27 @@ export function TemplateImageEditor({ path, image, root, onClose }: {
     } catch (cause) { setError(cause instanceof Error ? cause.message : "保存失败"); }
     finally { setSaving(false); }
   }
-  function download() {
-    if (!loaded || !edit) return;
-    const anchor = document.createElement("a");
-    anchor.href = exportTemplate(loaded, edit);
-    anchor.download = (path.split(/[\\/]/).pop() || "template").replace(/\.[^.]+$/, "") + "_edited.png";
-    anchor.click();
+  async function download() {
+    if (!loaded || !edit || saving) return;
+    const dataUrl = exportTemplate(loaded, edit);
+    const filename = (path.split(/[\\/]/).pop() || "template").replace(/\.[^.]+$/, "") + "_edited.png";
+    try {
+      const result = await saveFileWithPicker({
+        suggestedName: filename,
+        title: "导出模板图片",
+        fileType: {
+          description: "PNG 图片",
+          mimeType: "image/png",
+          extensions: [".png"],
+        },
+        getBlob: () => dataUrlToBlob(dataUrl, "image/png"),
+      });
+      if (result.status === "saved") {
+        message.success("模板已导出");
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "导出失败");
+    }
   }
 
   return <Modal open title="模板图片编辑" width="min(1120px, calc(100vw - 32px))"

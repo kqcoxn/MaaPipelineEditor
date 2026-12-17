@@ -25,6 +25,7 @@ import {
   resolveNegativeROI,
   type Rectangle,
 } from "../../utils/data/roiNegativeCoord";
+import { saveFileWithPicker } from "../../utils/file/saveFile";
 
 interface TemplateModalProps {
   open: boolean;
@@ -52,11 +53,13 @@ export const TemplateModal = memo(
       y: number;
     } | null>(null);
     const [hasGreenMask, setHasGreenMask] = useState(false);
+    const [isSaving, setIsSaving] = useState(false);
 
     const imageRef = useRef<HTMLImageElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const maskCanvasRef = useRef<HTMLCanvasElement>(null);
     const viewportPropsRef = useRef<CanvasRenderProps | null>(null);
+    const savingRef = useRef(false);
     const [mousePos, setMousePos] = useState<{ x: number; y: number } | null>(
       null,
     );
@@ -383,6 +386,8 @@ export const TemplateModal = memo(
 
     // 保存模板
     const handleSave = useCallback(async () => {
+      if (savingRef.current) return;
+
       const usingUploadedImage = uploaded.current;
       if (!rectangle || !imageRef.current) {
         message.warning("请先框选模板区域");
@@ -396,7 +401,7 @@ export const TemplateModal = memo(
       tempCanvas.width = rectangle.width;
       tempCanvas.height = rectangle.height;
 
-      // 绘制裁剪后的截图
+      // 同步绘制裁剪快照，避免在用户选择保存路径期间原图或选区发生变化
       tempCtx.drawImage(
         imageRef.current,
         rectangle.x,
@@ -425,81 +430,64 @@ export const TemplateModal = memo(
         );
       }
 
-      // 导出为 PNG
-      const blob = await new Promise<Blob | null>((resolve) =>
-        tempCanvas.toBlob(resolve, "image/png"),
-      );
-
-      if (!blob) {
-        message.error("生成模板图片失败");
-        return;
-      }
-
-      const timestamp = Date.now();
-      const defaultFilename = `template_${timestamp}.png`;
-
+      const defaultFilename = `template_${Date.now()}.png`;
       const roi: [number, number, number, number] = [
         Math.round(rectangle.x),
         Math.round(rectangle.y),
         Math.round(rectangle.width),
         Math.round(rectangle.height),
       ];
+      const greenMask = hasGreenMask;
 
-      // 尝试使用 File System Access API
-      if ("showSaveFilePicker" in window) {
-        try {
-          const fileHandle = await (window as any).showSaveFilePicker({
-            suggestedName: defaultFilename,
-            types: [
-              {
-                description: "PNG 图片",
-                accept: { "image/png": [".png"] },
-              },
-            ],
-          });
+      savingRef.current = true;
+      setIsSaving(true);
+      try {
+        const result = await saveFileWithPicker({
+          suggestedName: defaultFilename,
+          title: "保存模板图片",
+          fileType: {
+            description: "PNG 图片",
+            mimeType: "image/png",
+            extensions: [".png"],
+          },
+          getBlob: async () => {
+            const blob = await new Promise<Blob | null>((resolve) =>
+              tempCanvas.toBlob(resolve, "image/png"),
+            );
+            if (!blob) {
+              throw new Error("生成模板图片失败");
+            }
+            return blob;
+          },
+        });
 
-          const writable = await fileHandle.createWritable();
-          await writable.write(blob);
-          await writable.close();
-
-          const filename = fileHandle.name;
-          emitAchievementEvent("achievement:screenshot_saved");
-          recordUploadedMaterial(usingUploadedImage);
-          message.success("模板已保存");
-
-          // 存储待确认的数据
-          pendingRoiRef.current = roi;
-          pendingGreenMaskRef.current = hasGreenMask;
-          pendingFileNameRef.current = filename;
-
-          // 请求后端解析相对路径
-          mfwProtocol.requestResolveImagePath(filename);
-        } catch (err: any) {
-          if (err.name !== "AbortError") {
-            message.error("保存失败: " + err.message);
-          }
+        if (result.status === "cancelled") {
+          return;
         }
-      } else {
-        // 降级方案：传统下载
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = defaultFilename;
-        a.click();
-        URL.revokeObjectURL(url);
 
         emitAchievementEvent("achievement:screenshot_saved");
         recordUploadedMaterial(usingUploadedImage);
         message.success("模板已保存");
 
-        // 存储待确认的数据并尝试解析
+        // 存储待确认的数据
         pendingRoiRef.current = roi;
-        pendingGreenMaskRef.current = hasGreenMask;
-        pendingFileNameRef.current = defaultFilename;
+        pendingGreenMaskRef.current = greenMask;
+        pendingFileNameRef.current = result.filename;
 
-        setTimeout(() => {
-          mfwProtocol.requestResolveImagePath(defaultFilename);
-        }, 500);
+        if (result.method === "download") {
+          setTimeout(() => {
+            mfwProtocol.requestResolveImagePath(result.filename);
+          }, 500);
+        } else {
+          // 请求后端解析相对路径
+          mfwProtocol.requestResolveImagePath(result.filename);
+        }
+      } catch (err: unknown) {
+        const errMessage = err instanceof Error ? err.message : String(err);
+        message.error("保存失败: " + errMessage);
+      } finally {
+        savingRef.current = false;
+        setIsSaving(false);
       }
     }, [rectangle, hasGreenMask, uploaded]);
 
@@ -640,6 +628,7 @@ export const TemplateModal = memo(
         width={950}
         confirmText="保存模板"
         confirmDisabled={!rectangle}
+        confirmLoading={isSaving}
         onConfirm={handleSave}
         renderToolbar={renderToolbar}
         renderCanvas={renderCanvas}
