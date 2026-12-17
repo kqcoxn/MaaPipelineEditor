@@ -130,6 +130,18 @@ export const nextPreview: ForecastSection = {
 
 export const updateLogs: UpdateLogItem[] = [
   {
+    version: "2.2.1",
+    date: "2026-12-17",
+    type: "fix",
+    maafwVersion: "6.1.0-beta.2",
+    updates: {
+      fixes: [
+        "修复截图工具保存模板无反应及连续点击报错的问题",
+        "修复桌面端以管理员权限运行时无法弹出文件保存与选择窗口的问题",
+      ],
+    },
+  },
+  {
     version: "2.2.0",
     date: "2026-12-14",
     type: "major",

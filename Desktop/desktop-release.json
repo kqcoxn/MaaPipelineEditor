@@ -1,6 +1,6 @@
 {
-  "desktopIdentifier": "2.2.0",
-  "minimumDesktopIdentifier": "2.0.4",
-  "desktopRevision": 16,
-  "minimumDesktopRevision": 10
+  "desktopIdentifier": "2.2.1",
+  "minimumDesktopIdentifier": "2.2.1",
+  "desktopRevision": 17,
+  "minimumDesktopRevision": 17
 }
