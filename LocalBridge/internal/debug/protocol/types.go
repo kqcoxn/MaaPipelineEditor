@@ -276,9 +276,11 @@ type PerformanceSummary struct {
 }
 
 type ScreenshotCaptureRequest struct {
-	SessionID    string `json:"sessionId,omitempty"`
-	ControllerID string `json:"controllerId,omitempty"`
-	Force        bool   `json:"force,omitempty"`
+	SessionID            string                 `json:"sessionId,omitempty"`
+	ControllerID         string                 `json:"controllerId,omitempty"`
+	Force                bool                   `json:"force,omitempty"`
+	VirtualDisplayID     string                 `json:"virtualDisplayId,omitempty"`
+	ScreenshotResolution map[string]interface{} `json:"screenshotResolution,omitempty"`
 }
 
 type AgentTestRequest struct {

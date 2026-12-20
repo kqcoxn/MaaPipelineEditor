@@ -2,6 +2,7 @@ import { Fragment, useId, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { DownOutlined } from "@ant-design/icons";
 
+import { useIslandFocus } from "./useIslandFocus";
 import { useIslandHost } from "./useIslandHost";
 import { useIslandLifecycle } from "./useIslandLifecycle";
 import type { IslandController, IslandProps, IslandRenderState } from "./types";
@@ -52,7 +53,9 @@ export function Island({
 }: IslandProps) {
   const host = useIslandHost();
   const detailsId = useId();
-  const life = useIslandLifecycle(islandKey, host ? autoHide : undefined, onHidden);
+  const { focused, shellRef, focusHandlers } = useIslandFocus(islandKey);
+  const life = useIslandLifecycle(islandKey, host ? autoHide : undefined, onHidden, focused);
+
   const renderState: IslandRenderState = {
     expanded: life.expanded,
     visualExpanded: life.visualExpanded,
@@ -71,6 +74,7 @@ export function Island({
 
   return createPortal(
     <div
+      ref={shellRef}
       className={[island.shell, className].filter(Boolean).join(" ")}
       style={style}
       {...toDataAttributes(data)}
@@ -78,14 +82,10 @@ export function Island({
       data-expanded={visualOpen}
       data-tone={tone}
       data-hovered={life.hovered}
+      data-focused={life.focused}
       onMouseEnter={() => life.setHovered(true)}
       onMouseLeave={() => life.setHovered(false)}
-      onFocusCapture={() => life.setFocused(true)}
-      onBlurCapture={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-          life.setFocused(false);
-        }
-      }}
+      {...focusHandlers}
     >
       <div className={island.main}>
         <button

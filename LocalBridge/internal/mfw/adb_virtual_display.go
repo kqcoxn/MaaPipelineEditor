@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"image"
 	"image/png"
 	"os/exec"
 	"strings"
@@ -110,14 +111,31 @@ func runAdbCommand(
 	maxStdout int,
 	args ...string,
 ) (adbCommandOutput, bool, error) {
+	return runAdbCommandContext(context.Background(), adbPath, address, timeout, maxStdout, args...)
+}
+
+func runAdbCommandContext(
+	parent context.Context,
+	adbPath string,
+	address string,
+	timeout time.Duration,
+	maxStdout int,
+	args ...string,
+) (adbCommandOutput, bool, error) {
 	if strings.TrimSpace(adbPath) == "" || strings.TrimSpace(address) == "" {
 		return adbCommandOutput{}, false, fmt.Errorf("ADB 控制器连接信息不完整")
+	}
+	if parent == nil {
+		parent = context.Background()
+	}
+	if err := parent.Err(); err != nil {
+		return adbCommandOutput{}, errors.Is(err, context.DeadlineExceeded), err
 	}
 
 	release := acquireAdbProcess(adbPath)
 	defer release()
 
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
 	fullArgs := append([]string{"-s", address}, args...)
@@ -138,24 +156,85 @@ func isValidVirtualDisplayID(id string) bool {
 	return true
 }
 
+// ValidateVirtualDisplayID 校验非空 Android 虚拟显示器 ID（仅允许十进制数字）。
+func ValidateVirtualDisplayID(id string) error {
+	if !isValidVirtualDisplayID(id) {
+		return fmt.Errorf("无效的虚拟显示器 ID: %q（仅支持十进制数字）", id)
+	}
+	return nil
+}
+
+// VirtualDisplayIDFromControllerOptions 从控制器选项中解析可选的 Android 虚拟显示器 ID。
+func VirtualDisplayIDFromControllerOptions(options map[string]interface{}) (string, error) {
+	if options == nil {
+		return "", nil
+	}
+	for _, key := range []string{"virtualDisplayId", "virtual_display_id"} {
+		raw, exists := options[key]
+		if !exists || raw == nil {
+			continue
+		}
+		strID, ok := raw.(string)
+		if !ok {
+			return "", fmt.Errorf("virtualDisplayId 必须是十进制字符串")
+		}
+		if strID == "" {
+			return "", nil
+		}
+		if err := ValidateVirtualDisplayID(strID); err != nil {
+			return "", err
+		}
+		return strID, nil
+	}
+	return "", nil
+}
+
 func listAdbVirtualDisplays(adbPath, address string) ([]AdbVirtualDisplayInfo, error) {
-	// 完整 dumpsys SurfaceFlinger 包含 Composition Display State（提供虚拟屏实际分辨率）；
+	entries, err := listAdbVirtualDisplayEntries(adbPath, address)
+	if err != nil {
+		return nil, err
+	}
+	return sfEntriesToInfos(entries), nil
+}
+
+func sfEntriesToInfos(entries []sfVirtualDisplayEntry) []AdbVirtualDisplayInfo {
+	result := make([]AdbVirtualDisplayInfo, len(entries))
+	for i := range entries {
+		result[i] = entries[i].AdbVirtualDisplayInfo
+	}
+	return result
+}
+
+func listAdbVirtualDisplayEntries(adbPath, address string) ([]sfVirtualDisplayEntry, error) {
+	return listAdbVirtualDisplayEntriesContext(context.Background(), adbPath, address)
+}
+
+func listAdbVirtualDisplayEntriesContext(ctx context.Context, adbPath, address string) ([]sfVirtualDisplayEntry, error) {
+	// 完整 dumpsys SurfaceFlinger 包含 Composition Display State（提供虚拟屏实际分辨率与 layerStack）；
 	// 若输出超出上限或超时，则回退到轻量的 --displays。
-	out, timedOut, err := runAdbCommand(
+	out, timedOut, err := runAdbCommandContext(
+		ctx,
 		adbPath,
 		address,
 		adbVirtualDisplayListTimeout,
 		adbDumpsysMaxStdoutBytes,
 		"shell", "dumpsys", "SurfaceFlinger",
 	)
+	if ctx != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if out.stdoutTruncated || timedOut {
-		out, timedOut, err = runAdbCommand(
+		out, timedOut, err = runAdbCommandContext(
+			ctx,
 			adbPath,
 			address,
 			adbVirtualDisplayListTimeout,
 			adbDumpsysMaxStdoutBytes,
 			"shell", "dumpsys", "SurfaceFlinger", "--displays",
 		)
+		if ctx != nil && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if out.stdoutTruncated {
 			return nil, fmt.Errorf("dumpsys SurfaceFlinger 输出超出大小上限，无法完整解析虚拟显示器")
 		}
@@ -166,18 +245,34 @@ func listAdbVirtualDisplays(adbPath, address string) ([]AdbVirtualDisplayInfo, e
 		}
 		return nil, fmt.Errorf("执行 dumpsys SurfaceFlinger 失败（依赖设备系统支持）: %s", formatAdbError(err, out.stderr, out.stdout))
 	}
-	return parseSurfaceFlingerVirtualDisplays(string(out.stdout))
+	return parseSurfaceFlingerVirtualDisplayEntries(bytesToReadOnlyString(out.stdout))
 }
 
-func captureAdbVirtualDisplayPNG(
+func bytesToReadOnlyString(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(unsafe.SliceData(b), len(b))
+}
+
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	n := maxBytes
+	for n > 0 && (s[n]&0xC0) == 0x80 {
+		n--
+	}
+	return s[:n] + "..."
+}
+
+func captureRawAdbVirtualDisplayPNG(
 	adbPath string,
 	address string,
 	displayID string,
-	res *ScreenshotResolution,
-	outputLongSide int32,
 ) ([]byte, int, int, error) {
-	if !isValidVirtualDisplayID(displayID) {
-		return nil, 0, 0, fmt.Errorf("无效的虚拟显示器 ID: %q（仅支持十进制数字）", displayID)
+	if err := ValidateVirtualDisplayID(displayID); err != nil {
+		return nil, 0, 0, err
 	}
 
 	out, timedOut, err := runAdbCommand(
@@ -213,21 +308,65 @@ func captureAdbVirtualDisplayPNG(
 		}
 		return nil, 0, 0, fmt.Errorf("虚拟显示器截图返回无效 PNG（依赖系统 screencap 支持）: %v", err)
 	}
+	return out.stdout, w, h, nil
+}
 
-	tw, th := resolveScreenshotTargetSize(w, h, res, outputLongSide)
-	if tw == w && th == h {
-		return out.stdout, w, h, nil
+func captureAdbVirtualDisplayPNG(
+	adbPath string,
+	address string,
+	displayID string,
+	res *ScreenshotResolution,
+	outputLongSide int32,
+) ([]byte, virtualDisplayFrameGeometry, error) {
+	raw, w, h, err := captureRawAdbVirtualDisplayPNG(adbPath, address, displayID)
+	if err != nil {
+		return nil, virtualDisplayFrameGeometry{}, err
 	}
 
-	img, err := png.Decode(bytes.NewReader(out.stdout))
+	tw, th := resolveScreenshotTargetSize(w, h, res, outputLongSide)
+	geom := virtualDisplayFrameGeometry{
+		RawWidth:     w,
+		RawHeight:    h,
+		ScaledWidth:  tw,
+		ScaledHeight: th,
+	}
+	if tw == w && th == h {
+		return raw, geom, nil
+	}
+
+	img, err := png.Decode(bytes.NewReader(raw))
 	if err != nil {
-		return nil, 0, 0, fmt.Errorf("虚拟显示器截图 PNG 解码失败: %w", err)
+		return nil, virtualDisplayFrameGeometry{}, fmt.Errorf("虚拟显示器截图 PNG 解码失败: %w", err)
 	}
 	var buf bytes.Buffer
 	if err := fastPNGEncoder.Encode(&buf, resizeImageToSize(img, tw, th)); err != nil {
-		return nil, 0, 0, fmt.Errorf("虚拟显示器截图缩放编码失败: %w", err)
+		return nil, virtualDisplayFrameGeometry{}, fmt.Errorf("虚拟显示器截图缩放编码失败: %w", err)
 	}
-	return buf.Bytes(), tw, th, nil
+	return buf.Bytes(), geom, nil
+}
+
+func captureAdbVirtualDisplayImage(
+	adbPath string,
+	address string,
+	displayID string,
+	res *ScreenshotResolution,
+) (image.Image, error) {
+	raw, w, h, err := captureRawAdbVirtualDisplayPNG(adbPath, address, displayID)
+	if err != nil {
+		return nil, err
+	}
+	img, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return nil, fmt.Errorf("虚拟显示器截图 PNG 解码失败: %w", err)
+	}
+	if res == nil {
+		return img, nil
+	}
+	tw, th := resolveScreenshotTargetSize(w, h, res, 0)
+	if tw == w && th == h {
+		return img, nil
+	}
+	return resizeImageToSize(img, tw, th), nil
 }
 
 // validatePNGBytes 校验 PNG 魔数、IHDR 尺寸及全部块边界与 IDAT/IEND 完整性。
@@ -284,10 +423,7 @@ func formatAdbError(err error, stderr, stdout []byte) string {
 			var line string
 			line, rem, _ = strings.Cut(rem, "\n")
 			if line = strings.TrimSpace(line); line != "" {
-				if len(line) > 200 {
-					return line[:200] + "..."
-				}
-				return line
+				return truncateUTF8(line, 200)
 			}
 		}
 	}

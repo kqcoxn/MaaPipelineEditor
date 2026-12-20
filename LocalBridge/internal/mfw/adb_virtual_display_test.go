@@ -236,7 +236,7 @@ func TestVirtualDisplayIDValidationAndPNGChecks(t *testing.T) {
 	}
 
 	for _, invalidID := range []string{"", " 123", "123 ", "-1", "123;id", "0x10", strings.Repeat("9", maxVirtualDisplayIDLength+1)} {
-		if _, _, _, err := captureAdbVirtualDisplayPNG("adb", "127.0.0.1:5555", invalidID, nil, 0); err == nil {
+		if _, _, err := captureAdbVirtualDisplayPNG("adb", "127.0.0.1:5555", invalidID, nil, 0); err == nil {
 			t.Fatalf("expected invalid display id %q to fail", invalidID)
 		}
 	}
@@ -271,18 +271,18 @@ func TestVirtualDisplayResolutionScalingAndProcessGuard(t *testing.T) {
 	}
 
 	// 短边 720 缩放：1920x1080 -> 1280x720
-	scaled, w, h, err := captureAdbVirtualDisplayPNG("adb", "127.0.0.1:5555", "11529215048918000950", &ScreenshotResolution{TargetShortSide: 720}, 0)
-	if err != nil || w != 1280 || h != 720 {
-		t.Fatalf("expected 1280x720, got %dx%d err=%v", w, h, err)
+	scaled, geom, err := captureAdbVirtualDisplayPNG("adb", "127.0.0.1:5555", "11529215048918000950", &ScreenshotResolution{TargetShortSide: 720}, 0)
+	if err != nil || geom.RawWidth != 1920 || geom.RawHeight != 1080 || geom.ScaledWidth != 1280 || geom.ScaledHeight != 720 {
+		t.Fatalf("expected raw 1920x1080 scaled 1280x720, got geom=%+v err=%v", geom, err)
 	}
 	if dw, dh, err := validatePNGBytes(scaled); err != nil || dw != 1280 || dh != 720 {
 		t.Fatalf("scaled png invalid: %dx%d err=%v", dw, dh, err)
 	}
 
 	// 原始尺寸模式应零重编码直接返回原字节
-	rawOut, w, h, err := captureAdbVirtualDisplayPNG("adb", "127.0.0.1:5555", "11529215048918000950", &ScreenshotResolution{UseRawSize: true}, 0)
-	if err != nil || w != 1920 || h != 1080 || !bytes.Equal(rawOut, png1080p) {
-		t.Fatalf("expected raw passthrough 1920x1080, got %dx%d err=%v", w, h, err)
+	rawOut, geom, err := captureAdbVirtualDisplayPNG("adb", "127.0.0.1:5555", "11529215048918000950", &ScreenshotResolution{UseRawSize: true}, 0)
+	if err != nil || geom.RawWidth != 1920 || geom.RawHeight != 1080 || geom.ScaledWidth != 1920 || geom.ScaledHeight != 1080 || !bytes.Equal(rawOut, png1080p) {
+		t.Fatalf("expected raw passthrough 1920x1080, got geom=%+v err=%v", geom, err)
 	}
 
 	// Expand 参考分辨率：[1280, 720] 对 1080x1920 -> 1280x2276
@@ -359,13 +359,23 @@ func TestControllerManagerVirtualDisplayScreencapIsolationAndBusy(t *testing.T) 
 		t.Fatalf("virtual display screencap did not start while background gate was active")
 	}
 
-	// 并发第二次虚拟屏截图应立即返回 ErrScreencapBusy
+	// 并发第二次主动虚拟屏截图应立即返回 ErrScreencapBusy
 	_, errBusy := cm.Screencap(&ScreencapRequest{
 		ControllerID:     "adb-1",
 		VirtualDisplayID: "11529215048918000950",
 	})
 	if !errors.Is(errBusy, ErrScreencapBusy) {
 		t.Fatalf("expected ErrScreencapBusy, got %v", errBusy)
+	}
+
+	// 并发后台虚拟屏截图应立即返回 ErrScreencapSkipped（不阻塞、不报错）
+	_, errSkipped := cm.Screencap(&ScreencapRequest{
+		ControllerID:     "adb-1",
+		Background:       true,
+		VirtualDisplayID: "11529215048918000950",
+	})
+	if !errors.Is(errSkipped, ErrScreencapSkipped) {
+		t.Fatalf("expected ErrScreencapSkipped, got %v", errSkipped)
 	}
 
 	close(release)
@@ -382,6 +392,19 @@ func TestControllerManagerVirtualDisplayScreencapIsolationAndBusy(t *testing.T) 
 		t.Fatalf("expected original PNG bytes encoded directly without re-encoding")
 	}
 
+	// 锁空闲后，后台虚拟屏截图应正常成功（供 MPE Recorder 实时画面轮询使用）
+	adbCommandRunner = func(ctx context.Context, adbPath string, args []string, maxStdout, maxStderr int) (adbCommandOutput, error) {
+		return adbCommandOutput{stdout: expectedPNG}, nil
+	}
+	resBg, errBg := cm.Screencap(&ScreencapRequest{
+		ControllerID:     "adb-1",
+		Background:       true,
+		VirtualDisplayID: "11529215048918000950",
+	})
+	if errBg != nil || !resBg.Success || resBg.Width != 128 || resBg.Height != 72 {
+		t.Fatalf("expected background virtual display screencap to succeed, got res=%+v err=%v", resBg, errBg)
+	}
+
 	argsMu.Lock()
 	defer argsMu.Unlock()
 	wantArgs := []string{"-s", "3B6F71E910B2VUJJ", "exec-out", "screencap", "-p", "-d", "11529215048918000950"}
@@ -390,7 +413,7 @@ func TestControllerManagerVirtualDisplayScreencapIsolationAndBusy(t *testing.T) 
 	}
 }
 
-func TestControllerManagerVirtualDisplayRejectsNonAdbOrBackground(t *testing.T) {
+func TestControllerManagerVirtualDisplayRejectsNonAdbOrOffline(t *testing.T) {
 	cm := NewControllerManager()
 	cm.controllers["win32-1"] = &ControllerInfo{
 		ControllerID: "win32-1",
@@ -412,11 +435,221 @@ func TestControllerManagerVirtualDisplayRejectsNonAdbOrBackground(t *testing.T) 
 		t.Fatalf("expected ErrNotConnected for offline controller, got %v", err)
 	}
 	if _, err := cm.Screencap(&ScreencapRequest{
-		ControllerID:     "adb-offline",
+		ControllerID:     "win32-1",
 		Background:       true,
 		VirtualDisplayID: "123",
 	}); err == nil {
-		t.Fatalf("expected background virtual display screencap to be rejected")
+		t.Fatalf("expected non-ADB virtual display screencap to be rejected")
+	}
+	if _, err := cm.Screencap(&ScreencapRequest{
+		ControllerID:     "adb-offline",
+		Background:       true,
+		VirtualDisplayID: "123",
+	}); !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("expected ErrNotConnected for offline virtual display screencap, got %v", err)
+	}
+}
+
+func TestControllerManagerClickAdbVirtualDisplayScalingAndGuards(t *testing.T) {
+	origRunner := adbCommandRunner
+	origAcquire := acquireAdbProcess
+	t.Cleanup(func() {
+		adbCommandRunner = origRunner
+		acquireAdbProcess = origAcquire
+	})
+	acquireAdbProcess = func(string) func() { return func() {} }
+
+	cm := NewControllerManager()
+	cm.controllers["adb-1"] = &ControllerInfo{
+		ControllerID: "adb-1",
+		Type:         "ADB",
+		Connected:    true,
+		adbPath:      "adb.exe",
+		address:      "3B6F71E910B2VUJJ",
+	}
+
+	const sfID = "11529215049185310730"
+	// 未截过该虚拟屏时必须拒绝点击
+	if err := cm.ClickAdbVirtualDisplay(context.Background(), "adb-1", sfID, 100, 200, 1280, 720); err == nil {
+		t.Fatalf("expected click before screencap to fail")
+	}
+
+	raw1080 := makeTestPNG(t, 1920, 1080)
+	var recordedTapArgs []string
+	failTap := false
+	adbCommandRunner = func(ctx context.Context, adbPath string, args []string, maxStdout, maxStderr int) (adbCommandOutput, error) {
+		joined := strings.Join(args, " ")
+		switch {
+		case strings.Contains(joined, "exec-out screencap"):
+			return adbCommandOutput{stdout: raw1080}, nil
+		case strings.Contains(joined, "dumpsys SurfaceFlinger"):
+			return adbCommandOutput{stdout: []byte(`Display 11529215049185310730 (virtual):
+  name="MaaWH-VD"
+  layerFilter={layerStack=175 isInternal=false}
+  bounds=Rect(0, 0, 1920, 1080)
+`)}, nil
+		case strings.Contains(joined, "dumpsys display"):
+			return adbCommandOutput{stdout: []byte(`Logical Displays: size=2
+  Display 175:
+    mDisplayId=175
+    mLayerStack=175
+    mDisplayInfo=DisplayInfo{"MaaWH-VD", displayId 175, layerStack 175, real 1920 x 1080, type VIRTUAL}
+`)}, nil
+		case strings.Contains(joined, "shell input -d"):
+			recordedTapArgs = append([]string(nil), args...)
+			if failTap {
+				return adbCommandOutput{stderr: []byte("Error: failed to inject")}, nil
+			}
+			return adbCommandOutput{}, nil
+		default:
+			t.Fatalf("unexpected adb command: %v", args)
+			return adbCommandOutput{}, nil
+		}
+	}
+
+	// 按全局短边 720 截取后台帧（1920x1080 -> 1280x720）
+	res, err := cm.Screencap(&ScreencapRequest{
+		ControllerID:     "adb-1",
+		Background:       true,
+		VirtualDisplayID: sfID,
+		Resolution:       &ScreenshotResolution{TargetShortSide: 720},
+	})
+	if err != nil || !res.Success || res.Width != 1280 || res.Height != 720 {
+		t.Fatalf("unexpected screencap result: res=%+v err=%v", res, err)
+	}
+	if lastRes, ok := cm.LastVirtualDisplayResolution("adb-1", sfID); !ok || lastRes.TargetShortSide != 720 {
+		t.Fatalf("expected LastVirtualDisplayResolution TargetShortSide=720, got %+v ok=%v", lastRes, ok)
+	}
+
+	// 缩略预览（OutputLongSide > 0）与内部原始图像抓取（CustomController.Screencap）均不应污染点击坐标空间
+	if _, err := cm.Screencap(&ScreencapRequest{
+		ControllerID:     "adb-1",
+		Background:       true,
+		VirtualDisplayID: sfID,
+		OutputLongSide:   400,
+	}); err != nil {
+		t.Fatalf("thumbnail screencap failed: %v", err)
+	}
+	if _, err := cm.captureVirtualDisplayImage("adb-1", sfID, nil, true); err != nil {
+		t.Fatalf("internal raw captureVirtualDisplayImage failed: %v", err)
+	}
+
+	// 尺寸不一致或越界点击应被拦截，不能向设备发送输入
+	if err := cm.ClickAdbVirtualDisplay(context.Background(), "adb-1", sfID, 100, 200, 1920, 1080); err == nil {
+		t.Fatalf("expected mismatched frame size click to fail")
+	}
+	if err := cm.ClickAdbVirtualDisplay(context.Background(), "adb-1", sfID, 1280, 200, 1280, 720); err == nil {
+		t.Fatalf("expected out-of-range click to fail")
+	}
+	if len(recordedTapArgs) != 0 {
+		t.Fatalf("expected no adb input on rejected clicks, got %v", recordedTapArgs)
+	}
+
+	// 1280x720 坐标 (100, 200) -> 1920x1080 原生像素 (150, 300)
+	if err := cm.ClickAdbVirtualDisplay(context.Background(), "adb-1", sfID, 100, 200, 1280, 720); err != nil {
+		t.Fatalf("ClickAdbVirtualDisplay failed: %v", err)
+	}
+	wantTap := []string{"-s", "3B6F71E910B2VUJJ", "shell", "input", "-d", "175", "tap", "150", "300"}
+	if strings.Join(recordedTapArgs, "|") != strings.Join(wantTap, "|") {
+		t.Fatalf("unexpected tap args: got %v, want %v", recordedTapArgs, wantTap)
+	}
+
+	// 上下文已取消时应立即返回 context.Canceled 且不误清有效逻辑 ID 缓存
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := cm.ClickAdbVirtualDisplay(canceledCtx, "adb-1", sfID, 100, 200, 1280, 720); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	if _, cached := cm.controllers["adb-1"].virtualDisplays.getLogicalID(sfID); !cached {
+		t.Fatalf("expected logical ID cache to survive context cancellation")
+	}
+
+	// 点击命令被拒时应清理逻辑 ID 缓存
+	failTap = true
+	if err := cm.ClickAdbVirtualDisplay(context.Background(), "adb-1", sfID, 100, 200, 1280, 720); err == nil {
+		t.Fatalf("expected rejected adb input to return error")
+	}
+	if _, cached := cm.controllers["adb-1"].virtualDisplays.getLogicalID(sfID); cached {
+		t.Fatalf("expected logical ID cache to be invalidated on failed tap")
+	}
+}
+
+func TestVirtualDisplayIDFromControllerOptionsAndCaptureImage(t *testing.T) {
+	id, err := VirtualDisplayIDFromControllerOptions(map[string]interface{}{"virtualDisplayId": "11529215048918000950"})
+	if err != nil || id != "11529215048918000950" {
+		t.Fatalf("got (%q, %v), want valid id", id, err)
+	}
+	id, err = VirtualDisplayIDFromControllerOptions(map[string]interface{}{"virtual_display_id": "42"})
+	if err != nil || id != "42" {
+		t.Fatalf("got (%q, %v), want 42", id, err)
+	}
+	if _, err := VirtualDisplayIDFromControllerOptions(map[string]interface{}{"virtualDisplayId": 123}); err == nil {
+		t.Fatalf("expected non-string virtualDisplayId to fail")
+	}
+	if _, err := VirtualDisplayIDFromControllerOptions(map[string]interface{}{"virtualDisplayId": "12;id"}); err == nil {
+		t.Fatalf("expected non-decimal virtualDisplayId to fail")
+	}
+	if err := ValidateVirtualDisplayID(" 42 "); err == nil {
+		t.Fatalf("expected whitespace-padded virtualDisplayId to fail")
+	}
+
+	origRunner := adbCommandRunner
+	origAcquire := acquireAdbProcess
+	t.Cleanup(func() {
+		adbCommandRunner = origRunner
+		acquireAdbProcess = origAcquire
+	})
+	acquireAdbProcess = func(string) func() { return func() {} }
+
+	cm := NewControllerManager()
+	cm.controllers["adb-1"] = &ControllerInfo{
+		ControllerID: "adb-1",
+		Type:         "ADB",
+		Connected:    true,
+		adbPath:      "adb.exe",
+		address:      "127.0.0.1:5555",
+	}
+
+	raw1080 := makeTestPNG(t, 1920, 1080)
+	raw720 := makeTestPNG(t, 1280, 720)
+	currentPNG := raw1080
+	var gotArgs []string
+	adbCommandRunner = func(ctx context.Context, adbPath string, args []string, maxStdout, maxStderr int) (adbCommandOutput, error) {
+		gotArgs = append([]string(nil), args...)
+		return adbCommandOutput{stdout: currentPNG}, nil
+	}
+
+	res := ScreenshotResolution{TargetShortSide: 720}
+	img, err := cm.CaptureImageWithOptions("adb-1", true, &res, "11529215048918000950")
+	if err != nil {
+		t.Fatalf("CaptureImageWithOptions failed: %v", err)
+	}
+	if img.Bounds().Dx() != 1280 || img.Bounds().Dy() != 720 {
+		t.Fatalf("unexpected resized image bounds: %v", img.Bounds())
+	}
+	wantArgs := []string{"-s", "127.0.0.1:5555", "exec-out", "screencap", "-p", "-d", "11529215048918000950"}
+	if strings.Join(gotArgs, "|") != strings.Join(wantArgs, "|") {
+		t.Fatalf("unexpected adb args: got %v, want %v", gotArgs, wantArgs)
+	}
+
+	// 原尺寸命中时，CapturePNGWithOptions 应零重编码直出原始 PNG 字节流
+	currentPNG = raw720
+	gotPNG, bounds, err := cm.CapturePNGWithOptions("adb-1", true, &res, "11529215048918000950")
+	if err != nil {
+		t.Fatalf("CapturePNGWithOptions (raw match) failed: %v", err)
+	}
+	if bounds.Dx() != 1280 || bounds.Dy() != 720 || !bytes.Equal(gotPNG, raw720) {
+		t.Fatalf("expected raw PNG passthrough 1280x720, got bounds=%v equal=%v", bounds, bytes.Equal(gotPNG, raw720))
+	}
+
+	// 需要缩放时，CapturePNGWithOptions 应返回缩放后的有效 PNG
+	currentPNG = raw1080
+	gotPNG, bounds, err = cm.CapturePNGWithOptions("adb-1", true, &res, "11529215048918000950")
+	if err != nil {
+		t.Fatalf("CapturePNGWithOptions (resized) failed: %v", err)
+	}
+	if bounds.Dx() != 1280 || bounds.Dy() != 720 || bytes.Equal(gotPNG, raw1080) {
+		t.Fatalf("expected resized PNG 1280x720, got bounds=%v", bounds)
 	}
 }
 

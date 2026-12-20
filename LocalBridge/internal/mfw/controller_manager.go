@@ -403,12 +403,13 @@ func (cm *ControllerManager) ListAdbVirtualDisplays(controllerID string) ([]AdbV
 	if err != nil {
 		return nil, err
 	}
-	displays, err := listAdbVirtualDisplays(adbPath, address)
+	entries, err := listAdbVirtualDisplayEntries(adbPath, address)
 	if err != nil {
 		return nil, err
 	}
+	info.virtualDisplays.updateSFEntries(entries)
 	cm.touchController(info)
-	return displays, nil
+	return sfEntriesToInfos(entries), nil
 }
 
 func (cm *ControllerManager) touchController(info *ControllerInfo) {
@@ -427,7 +428,7 @@ func (cm *ControllerManager) connectedAdbController(controllerID string) (*Contr
 	case !info.Connected:
 		return nil, "", "", ErrNotConnected
 	case !strings.EqualFold(info.Type, "ADB"):
-		return nil, "", "", fmt.Errorf("仅 ADB 控制器支持 Android 虚拟显示器截图")
+		return nil, "", "", fmt.Errorf("仅 ADB 控制器支持 Android 虚拟显示器")
 	case strings.TrimSpace(info.adbPath) == "" || strings.TrimSpace(info.address) == "":
 		return nil, "", "", fmt.Errorf("ADB 控制器缺少连接参数")
 	}

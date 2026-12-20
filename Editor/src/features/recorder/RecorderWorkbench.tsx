@@ -4,8 +4,12 @@ import {
   CaretRightOutlined,
   PauseOutlined,
 } from "@ant-design/icons";
-import { useMFWStore } from "@/stores/connection/mfwStore";
+import {
+  selectActiveAdbVirtualDisplayId,
+  useMFWStore,
+} from "@/stores/connection/mfwStore";
 import { useLocalFileStore } from "@/stores/project/localFileStore";
+import { VirtualDisplaySelect } from "@/components/panels/main/connection/VirtualDisplaySelect";
 import { useRecorderStore } from "./store";
 import { RecorderCanvas } from "./RecorderCanvas";
 import IconFont from "@/components/iconfonts";
@@ -18,7 +22,7 @@ export default function RecorderWorkbench() {
   const [closeRequested, setCloseRequested] = useState(false);
   const recording = useRecorderStore((s) => s.recording);
   const detailsOpen = useRecorderStore((s) => s.detailsOpen);
-  const liveController = useRecorderStore((s) => s.liveFrame?.controllerId);
+  const liveFrame = useRecorderStore((s) => s.liveFrame);
   const live = useRecorderLive(!closeRequested);
   const open = useRecorderStore((s) => s.open);
   const steps = useRecorderStore((s) => s.steps);
@@ -28,6 +32,11 @@ export default function RecorderWorkbench() {
   const setResourcePath = useRecorderStore((s) => s.setResourcePath);
   const controllerId = useMFWStore((s) => s.controllerId);
   const connected = useMFWStore((s) => s.connectionStatus === "connected");
+  const activeVirtualDisplayId = useMFWStore(selectActiveAdbVirtualDisplayId);
+  const liveFrameReady =
+    !!liveFrame &&
+    liveFrame.controllerId === controllerId &&
+    liveFrame.virtualDisplayId === activeVirtualDisplayId;
   const bundles = useLocalFileStore((s) => s.resourceBundles);
   const { token } = theme.useToken();
   const actions = useRecorderActions();
@@ -88,8 +97,7 @@ export default function RecorderWorkbench() {
                 icon={recording ? <PauseOutlined /> : <CaretRightOutlined />}
                 disabled={
                   busy ||
-                  (!recording && !detailsOpen &&
-                    (!connected || !liveController || liveController !== controllerId))
+                  (!recording && !detailsOpen && (!connected || !liveFrameReady))
                 }
                 onClick={() =>
                   useRecorderStore.getState().setRecording(!recording)
@@ -131,6 +139,8 @@ export default function RecorderWorkbench() {
             <RecorderCanvas
               key={detailsOpen ? current.id : "live"}
               onClick={live.click}
+              error={live.error}
+              toolbarExtra={<VirtualDisplaySelect compact disabled={busy} />}
             />
           </div>
           <footer className={styles.bottomBar}>

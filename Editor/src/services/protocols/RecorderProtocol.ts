@@ -35,6 +35,7 @@ export class RecorderProtocol {
   }
   click(request: {
     controller_id: string;
+    virtual_display_id?: string;
     x: number;
     y: number;
     width: number;

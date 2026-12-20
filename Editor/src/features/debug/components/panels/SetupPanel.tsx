@@ -29,6 +29,7 @@ import {
 } from "../../utils/agentProfile";
 import { stringArray } from "../../utils/modalUtils";
 import { ProjectInterfaceAgentSection } from "./ProjectInterfaceAgentSection";
+import { VirtualDisplaySelect } from "@/components/panels/main/connection";
 
 const { Text } = Typography;
 
@@ -332,22 +333,26 @@ function ControllerSection({
   return (
     <Space orientation="vertical" size={14} style={{ width: "100%" }}>
       <DebugSection title="当前控制器（Controller）">
-        <Space wrap>
-          <Tag
-            color={mfwState.connectionStatus === "connected" ? "green" : "red"}
-          >
-            {mfwState.connectionStatus}
-          </Tag>
-          <Tag>{mfwState.controllerType ?? "无类型"}</Tag>
-          <Tag>名称 {controllerDisplayName}</Tag>
-          <Tag>{mfwState.controllerId ?? "无控制器 ID"}</Tag>
+        <Space orientation="vertical" size={10} style={{ width: "100%" }}>
+          <Space wrap>
+            <Tag
+              color={mfwState.connectionStatus === "connected" ? "green" : "red"}
+            >
+              {mfwState.connectionStatus}
+            </Tag>
+            <Tag>{mfwState.controllerType ?? "无类型"}</Tag>
+            <Tag>名称 {controllerDisplayName}</Tag>
+            <Tag>{mfwState.controllerId ?? "无控制器 ID"}</Tag>
+          </Space>
+          {mfwState.connectionStatus === "connected" &&
+            mfwState.controllerType === "adb" && <VirtualDisplaySelect />}
         </Space>
       </DebugSection>
       <Alert
         type="info"
         showIcon
         title="控制器能力"
-        description="启动请求会自动使用已连接控制器"
+        description="启动请求会自动使用已连接控制器；ADB 设备所选虚拟显示器将作为调试运行与调试截图目标（点击、滑动、单指触控、按键、文本与应用启动定向至该虚拟屏；暂不支持 KeyDown/KeyUp 与多指触控）"
       />
     </Space>
   );

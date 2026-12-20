@@ -194,6 +194,13 @@ interface MFWState {
   clearConnection: () => void;
 }
 
+export const selectActiveAdbVirtualDisplayId = (
+  state: Pick<MFWState, "controllerType" | "selectedAdbVirtualDisplayId">,
+): string | undefined =>
+  state.controllerType === "adb"
+    ? (state.selectedAdbVirtualDisplayId ?? undefined)
+    : undefined;
+
 /**
  * MaaFramework Store
  */

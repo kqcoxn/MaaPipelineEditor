@@ -6,6 +6,7 @@ import (
 
 	maa "github.com/MaaXYZ/maa-framework-go/v4"
 	"github.com/kqcoxn/MaaPipelineEditor/LocalBridge/internal/debug/protocol"
+	"github.com/kqcoxn/MaaPipelineEditor/LocalBridge/internal/mfw"
 )
 
 func (r *Runtime) Stop() error {
@@ -31,11 +32,20 @@ func (r *Runtime) Wait() Result {
 		return Result{Status: "invalid", Err: fmt.Errorf("任务尚未提交或 runtime 已释放")}
 	}
 	status := r.taskJob.Status()
+	err := r.taskJob.Error()
+	ok := status.Success() && err == nil
+	if !ok && !status.Cancelled() && err == nil && r.virtualDisplay != nil {
+		if scErr := r.virtualDisplay.LastScreencapError(); scErr != nil {
+			err = fmt.Errorf("虚拟显示器调试截图失败: %w", scErr)
+		} else if actErr := r.virtualDisplay.LastActionError(); actErr != nil {
+			err = fmt.Errorf("虚拟显示器调试动作失败: %w", actErr)
+		}
+	}
 	return Result{
 		Status:    status.String(),
-		OK:        status.Success() && r.taskJob.Error() == nil,
+		OK:        ok,
 		Cancelled: status.Cancelled(),
-		Err:       r.taskJob.Error(),
+		Err:       err,
 	}
 }
 
@@ -79,6 +89,10 @@ func (r *Runtime) Destroy() {
 	}
 	r.adapter.Destroy()
 	r.adapter = nil
+	if r.virtualDisplay != nil {
+		_ = mfw.DestroyController(r.virtualDisplay.Controller)
+		r.virtualDisplay = nil
+	}
 	if r.sandboxCleanup != nil {
 		r.sandboxCleanup()
 		r.sandboxCleanup = nil

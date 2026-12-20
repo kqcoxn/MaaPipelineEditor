@@ -21,7 +21,13 @@ func NewService(mfwService *mfw.Service, artifacts *artifact.Store) *Service {
 	}
 }
 
-func (s *Service) Capture(sessionID string, controllerID string, force bool) (protocol.ArtifactRef, image.Rectangle, error) {
+func (s *Service) Capture(
+	sessionID string,
+	controllerID string,
+	force bool,
+	resolution *mfw.ScreenshotResolution,
+	virtualDisplayID string,
+) (protocol.ArtifactRef, image.Rectangle, error) {
 	if s.mfwService == nil {
 		return protocol.ArtifactRef{}, image.Rectangle{}, fmt.Errorf("MaaFramework service 不可用")
 	}
@@ -32,13 +38,13 @@ func (s *Service) Capture(sessionID string, controllerID string, force bool) (pr
 		return protocol.ArtifactRef{}, image.Rectangle{}, fmt.Errorf("缺少 controllerId")
 	}
 
-	img, err := s.mfwService.ControllerManager().CaptureImage(controllerID, force)
+	rawPNG, bounds, err := s.mfwService.ControllerManager().CapturePNGWithOptions(controllerID, force, resolution, virtualDisplayID)
 	if err != nil {
 		return protocol.ArtifactRef{}, image.Rectangle{}, err
 	}
-	ref, err := s.artifacts.AddPNG(sessionID, "screenshot", img)
+	ref, err := s.artifacts.AddPNGBytes(sessionID, "screenshot", rawPNG)
 	if err != nil {
 		return protocol.ArtifactRef{}, image.Rectangle{}, err
 	}
-	return ref, img.Bounds(), nil
+	return ref, bounds, nil
 }

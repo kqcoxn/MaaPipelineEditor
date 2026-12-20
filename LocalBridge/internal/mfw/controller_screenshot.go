@@ -46,24 +46,16 @@ func (cm *ControllerManager) Screencap(req *ScreencapRequest) (*ScreencapResult,
 }
 
 func (cm *ControllerManager) virtualDisplayScreencap(req *ScreencapRequest) (*ScreencapResult, error) {
-	if req.Background {
-		return nil, fmt.Errorf("后台截图不支持虚拟显示器目标")
-	}
-	info, adbPath, address, err := cm.connectedAdbController(req.ControllerID)
+	rawPNG, width, height, err := cm.captureVirtualDisplayPNG(
+		req.ControllerID,
+		req.VirtualDisplayID,
+		req.Resolution,
+		req.OutputLongSide,
+		req.Background,
+	)
 	if err != nil {
 		return nil, err
 	}
-	if !info.virtualScreencapMu.TryLock() {
-		return nil, ErrScreencapBusy
-	}
-	defer info.virtualScreencapMu.Unlock()
-
-	rawPNG, width, height, err := captureAdbVirtualDisplayPNG(adbPath, address, req.VirtualDisplayID, req.Resolution, req.OutputLongSide)
-	if err != nil {
-		return nil, err
-	}
-
-	cm.touchController(info)
 	return &ScreencapResult{
 		ControllerID: req.ControllerID,
 		Success:      true,
@@ -85,7 +77,7 @@ func (cm *ControllerManager) backgroundScreencap(
 	}
 
 	outcome := executeScreencap(ctrl, req)
-	info.LastActiveAt = time.Now()
+	cm.touchController(info)
 	if claimed := info.screenshotGate.finishBackground(flight, outcome); claimed {
 		return nil, ErrScreencapSkipped
 	}
@@ -104,10 +96,15 @@ func (cm *ControllerManager) activeScreencap(
 	case screenshotAcquireTakeover:
 		<-flight.done
 		defer info.screenshotGate.finishActive()
+		if req.Resolution != nil {
+			outcome := executeScreencap(ctrl, req)
+			cm.touchController(info)
+			return buildScreencapResult(req, outcome)
+		}
 		return buildScreencapResult(req, flight.outcome)
 	case screenshotAcquireOwned:
 		outcome := executeScreencap(ctrl, req)
-		info.LastActiveAt = time.Now()
+		cm.touchController(info)
 		info.screenshotGate.finishActive()
 		return buildScreencapResult(req, outcome)
 	default:
@@ -117,6 +114,20 @@ func (cm *ControllerManager) activeScreencap(
 
 // CaptureImage serves active screenshot consumers that need the decoded image.
 func (cm *ControllerManager) CaptureImage(controllerID string, force bool) (image.Image, error) {
+	return cm.CaptureImageWithOptions(controllerID, force, nil, "")
+}
+
+// CaptureImageWithOptions 获取解码后的截图，支持可选截图分辨率和 ADB 虚拟显示器目标。
+func (cm *ControllerManager) CaptureImageWithOptions(
+	controllerID string,
+	force bool,
+	res *ScreenshotResolution,
+	virtualDisplayID string,
+) (image.Image, error) {
+	if virtualDisplayID != "" {
+		return cm.captureVirtualDisplayImage(controllerID, virtualDisplayID, res, false)
+	}
+
 	info, ctrl, err := cm.screenshotController(controllerID)
 	if err != nil {
 		return nil, err
@@ -129,15 +140,129 @@ func (cm *ControllerManager) CaptureImage(controllerID string, force bool) (imag
 	case screenshotAcquireTakeover:
 		<-flight.done
 		defer info.screenshotGate.finishActive()
+		// 显式指定截图分辨率时不能直接复用无分辨率约束的后台帧，在已独占门锁下应用分辨率并刷新一帧。
+		if res != nil {
+			return cm.captureFreshWithResolution(info, ctrl, *res)
+		}
 		return imageFromScreencapOutcome(flight.outcome)
 	case screenshotAcquireOwned:
+		defer info.screenshotGate.finishActive()
+		if res != nil {
+			return cm.captureFreshWithResolution(info, ctrl, *res)
+		}
 		outcome := cachedOrFreshScreenshot(ctrl, force)
-		info.LastActiveAt = time.Now()
-		info.screenshotGate.finishActive()
+		cm.touchController(info)
 		return imageFromScreencapOutcome(outcome)
 	default:
 		return nil, ErrScreencapBusy
 	}
+}
+
+// CapturePNGWithOptions 获取 PNG 编码后的截图与尺寸；虚拟屏原尺寸命中时直出原始 PNG 字节流避免多余编解码。
+func (cm *ControllerManager) CapturePNGWithOptions(
+	controllerID string,
+	force bool,
+	res *ScreenshotResolution,
+	virtualDisplayID string,
+) ([]byte, image.Rectangle, error) {
+	if virtualDisplayID != "" {
+		rawPNG, w, h, err := cm.captureVirtualDisplayPNG(controllerID, virtualDisplayID, res, 0, false)
+		if err != nil {
+			return nil, image.Rectangle{}, err
+		}
+		return rawPNG, image.Rect(0, 0, w, h), nil
+	}
+
+	img, err := cm.CaptureImageWithOptions(controllerID, force, res, "")
+	if err != nil {
+		return nil, image.Rectangle{}, err
+	}
+	var buf bytes.Buffer
+	if err := fastPNGEncoder.Encode(&buf, img); err != nil {
+		return nil, image.Rectangle{}, fmt.Errorf("编码截图 PNG 失败: %w", err)
+	}
+	return buf.Bytes(), img.Bounds(), nil
+}
+
+func (cm *ControllerManager) captureFreshWithResolution(
+	info *ControllerInfo,
+	ctrl *maa.Controller,
+	res ScreenshotResolution,
+) (image.Image, error) {
+	if err := ApplyScreenshotResolution(ctrl, res); err != nil {
+		return nil, err
+	}
+	outcome := captureControllerImage(ctrl, true)
+	cm.touchController(info)
+	return imageFromScreencapOutcome(outcome)
+}
+
+// LastVirtualDisplayResolution 返回指定虚拟显示器最近一次全尺寸截帧时使用的分辨率配置。
+func (cm *ControllerManager) LastVirtualDisplayResolution(controllerID, virtualDisplayID string) (ScreenshotResolution, bool) {
+	info, _, _, err := cm.connectedAdbController(controllerID)
+	if err != nil {
+		return ScreenshotResolution{}, false
+	}
+	frame, ok := info.virtualDisplays.getLastFrame(virtualDisplayID)
+	if !ok || frame.Resolution == nil {
+		return ScreenshotResolution{}, false
+	}
+	return *frame.Resolution, true
+}
+
+func (cm *ControllerManager) captureVirtualDisplayPNG(
+	controllerID string,
+	virtualDisplayID string,
+	res *ScreenshotResolution,
+	outputLongSide int32,
+	background bool,
+) ([]byte, int, int, error) {
+	info, adbPath, address, err := cm.connectedAdbController(controllerID)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	if !info.virtualScreencapMu.TryLock() {
+		if background {
+			return nil, 0, 0, ErrScreencapSkipped
+		}
+		return nil, 0, 0, ErrScreencapBusy
+	}
+	defer info.virtualScreencapMu.Unlock()
+
+	rawPNG, geom, err := captureAdbVirtualDisplayPNG(adbPath, address, virtualDisplayID, res, outputLongSide)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	if outputLongSide <= 0 {
+		info.virtualDisplays.setLastFrame(virtualDisplayID, geom, res)
+	}
+	cm.touchController(info)
+	return rawPNG, geom.ScaledWidth, geom.ScaledHeight, nil
+}
+
+func (cm *ControllerManager) captureVirtualDisplayImage(
+	controllerID string,
+	virtualDisplayID string,
+	res *ScreenshotResolution,
+	waitOnBusy bool,
+) (image.Image, error) {
+	info, adbPath, address, err := cm.connectedAdbController(controllerID)
+	if err != nil {
+		return nil, err
+	}
+	if waitOnBusy {
+		info.virtualScreencapMu.Lock()
+	} else if !info.virtualScreencapMu.TryLock() {
+		return nil, ErrScreencapBusy
+	}
+	defer info.virtualScreencapMu.Unlock()
+
+	img, err := captureAdbVirtualDisplayImage(adbPath, address, virtualDisplayID, res)
+	if err != nil {
+		return nil, err
+	}
+	cm.touchController(info)
+	return img, nil
 }
 
 func (cm *ControllerManager) screenshotController(controllerID string) (*ControllerInfo, *maa.Controller, error) {

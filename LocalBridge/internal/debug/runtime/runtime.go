@@ -33,6 +33,7 @@ type Runtime struct {
 	resourcePaths []string
 
 	adapter        *mfw.MaaFWAdapter
+	virtualDisplay *mfw.VirtualDisplayController
 	sandboxCleanup func()
 	taskJob        *maa.TaskJob
 	stopJob       *maa.TaskJob
@@ -74,9 +75,13 @@ func New(
 	}
 
 	adapter := mfw.NewMaaFWAdapter()
+	var virtualDisplay *mfw.VirtualDisplayController
 	var ownedSandboxCleanup func()
 	cleanup := func() {
 		adapter.Destroy()
+		if virtualDisplay != nil {
+			_ = mfw.DestroyController(virtualDisplay.Controller)
+		}
 		if ownedSandboxCleanup != nil {
 			ownedSandboxCleanup()
 			ownedSandboxCleanup = nil
@@ -107,11 +112,28 @@ func New(
 		cleanup()
 		return nil, fmt.Errorf("解析调试截图分辨率失败: %w", err)
 	}
-	if err := service.ControllerManager().SetScreenshotResolution(controllerID, resolution); err != nil {
+	virtualDisplayID, err := mfw.VirtualDisplayIDFromControllerOptions(req.Profile.Controller.Options)
+	if err != nil {
+		cleanup()
+		return nil, fmt.Errorf("解析调试虚拟显示器目标失败: %w", err)
+	}
+	activeController := controller
+	if virtualDisplayID != "" {
+		virtualDisplay, err = service.ControllerManager().NewAdbVirtualDisplayController(controllerID, virtualDisplayID)
+		if err != nil {
+			cleanup()
+			return nil, fmt.Errorf("创建虚拟显示器调试控制器失败: %w", err)
+		}
+		if err := mfw.ApplyScreenshotResolution(virtualDisplay.Controller, resolution); err != nil {
+			cleanup()
+			return nil, fmt.Errorf("设置虚拟显示器调试截图分辨率失败: %w", err)
+		}
+		activeController = virtualDisplay.Controller
+	} else if err := service.ControllerManager().SetScreenshotResolution(controllerID, resolution); err != nil {
 		cleanup()
 		return nil, fmt.Errorf("设置调试截图分辨率失败: %w", err)
 	}
-	adapter.SetController(controller, controllerInfo.Type, controllerInfo.UUID)
+	adapter.SetController(activeController, controllerInfo.Type, controllerInfo.UUID)
 
 	baseResolutions, err := mfw.ResolveResourceBundlePaths(resourcePaths)
 	if err != nil {
@@ -211,9 +233,13 @@ func New(
 		return nil, err
 	}
 	emitPipelineOverrideDiagnostics(sessionID, runID, emit, entry, overrideBundle)
-
 	if err := adapter.InitTasker(); err != nil {
 		cleanup()
+		if virtualDisplay != nil {
+			if scErr := virtualDisplay.LastScreencapError(); scErr != nil {
+				return nil, fmt.Errorf("初始化任务截图失败: %w", scErr)
+			}
+		}
 		return nil, fmt.Errorf("初始化 Tasker 失败: %w", err)
 	}
 
@@ -238,6 +264,7 @@ func New(
 		policy:        policy,
 		resourcePaths:  resourcePaths,
 		adapter:        adapter,
+		virtualDisplay: virtualDisplay,
 		sandboxCleanup: ownedSandboxCleanup,
 		contextSinkID:  contextSinkID,
 		taskerSinkID:  taskerSinkID,

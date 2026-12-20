@@ -12,6 +12,8 @@ interface ScreenshotActionContext {
   connected: boolean;
   controllerId?: string;
   sessionId?: string;
+  virtualDisplayId?: string;
+  screenshotResolution?: Record<string, unknown>;
 }
 
 interface ResourcePreflightActionContext {
@@ -67,6 +69,12 @@ export function captureScreenshotAction(
     sessionId: context.sessionId,
     controllerId: context.controllerId,
     force: true,
+    ...(context.virtualDisplayId
+      ? { virtualDisplayId: context.virtualDisplayId }
+      : {}),
+    ...(context.screenshotResolution
+      ? { screenshotResolution: context.screenshotResolution }
+      : {}),
   });
   if (!sent) {
     message.error("发送截图请求失败");

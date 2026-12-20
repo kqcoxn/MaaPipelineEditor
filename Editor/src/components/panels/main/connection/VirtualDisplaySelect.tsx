@@ -116,11 +116,12 @@ export async function refreshAdbVirtualDisplays(
 
 interface VirtualDisplaySelectProps {
   compact?: boolean;
+  disabled?: boolean;
   onTargetChange?: (id: string | null) => void;
 }
 
 export const VirtualDisplaySelect = memo(
-  ({ compact = false, onTargetChange }: VirtualDisplaySelectProps) => {
+  ({ compact = false, disabled = false, onTargetChange }: VirtualDisplaySelectProps) => {
     const {
       connectionStatus,
       controllerType,
@@ -191,7 +192,7 @@ export const VirtualDisplaySelect = memo(
     const footerNote =
       error || (loaded && !loading && displays.length === 0 ? EMPTY_HINT : null);
     const helpTooltip =
-      "仅手动截图工具生效，遵循全局截图分辨率设置，即时切换无需重连（依赖系统 SurfaceFlinger / screencap 支持）";
+      "对手动截图工具、MPE Recorder 与 FlowScope 调试（画面与定向输入动作）生效，遵循全局截图分辨率设置，即时切换无需重连（依赖系统 SurfaceFlinger / screencap / input -d 支持）";
     const statusError =
       error ||
       (isStale
@@ -216,7 +217,7 @@ export const VirtualDisplaySelect = memo(
           }}
         >
           {compact ? (
-            <Tooltip title="选择手动截图目标（遵循全局截图分辨率设置，依赖系统 SurfaceFlinger / screencap 支持）">
+            <Tooltip title="选择虚拟显示器目标（手动截图工具、MPE Recorder 与 FlowScope 调试画面及定向输入动作生效，遵循全局截图分辨率设置）">
               <DesktopOutlined
                 style={{
                   color: isStale ? "#ff4d4f" : selectedId ? "#1677ff" : "#8c8c8c",
@@ -247,6 +248,7 @@ export const VirtualDisplaySelect = memo(
           <Select
             aria-label="截图目标"
             size="small"
+            disabled={disabled}
             value={selectedId ?? DEFAULT_VALUE}
             onChange={handleChange}
             onOpenChange={handleOpenChange}
@@ -279,6 +281,7 @@ export const VirtualDisplaySelect = memo(
             <Button
               aria-label="刷新虚拟显示器列表"
               size="small"
+              disabled={disabled}
               icon={<ReloadOutlined />}
               onClick={handleRefresh}
               loading={loading}

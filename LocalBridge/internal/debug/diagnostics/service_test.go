@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/kqcoxn/MaaPipelineEditor/LocalBridge/internal/debug/protocol"
 )
 
 func TestCheckResources_ResolvesPipelineFilePath(t *testing.T) {
@@ -69,6 +71,26 @@ func TestCheckResources_ReportsResolverFailures(t *testing.T) {
 	}
 	if got := diagnostic.Data["reason"]; got != "bundle_ambiguous" {
 		t.Fatalf("reason = %v, want bundle_ambiguous", got)
+	}
+}
+
+func TestCheckController_RejectsInvalidVirtualDisplayID(t *testing.T) {
+	svc := NewService(nil, t.TempDir())
+	req := protocol.RunRequest{
+		Mode: protocol.RunModeRecognitionOnly,
+		Profile: protocol.RunProfile{
+			Controller: protocol.ControllerProfile{
+				Type: "adb",
+				Options: map[string]interface{}{
+					"controllerId":     "adb-1",
+					"virtualDisplayId": "123;id",
+				},
+			},
+		},
+	}
+	diags := svc.checkController(req)
+	if len(diags) != 1 || diags[0].Code != "debug.controller.invalid_virtual_display" {
+		t.Fatalf("unexpected diagnostics: %+v", diags)
 	}
 }
 
