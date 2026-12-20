@@ -79,6 +79,10 @@ func (r *Runtime) Destroy() {
 	}
 	r.adapter.Destroy()
 	r.adapter = nil
+	if r.sandboxCleanup != nil {
+		r.sandboxCleanup()
+		r.sandboxCleanup = nil
+	}
 	r.taskJob = nil
 	r.stopJob = nil
 	restoreDefaultObservationPolicy()

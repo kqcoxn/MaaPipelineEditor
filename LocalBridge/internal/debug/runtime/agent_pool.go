@@ -18,7 +18,15 @@ type AgentPool struct {
 	// piIdentifiers keeps the dynamically generated identifier stable between
 	// the explicit connection test and the subsequent debug run.
 	piIdentifiers map[string]string
-	resources     map[string]*mfw.MaaFWAdapter
+	resources     map[string]*pooledResource
+}
+
+type pooledResource struct {
+	mu       sync.Mutex
+	adapter  *mfw.MaaFWAdapter
+	stateKey string
+	cleanup  func()
+	closed   bool
 }
 
 type agentEntry struct {
@@ -50,7 +58,7 @@ func NewAgentPool() *AgentPool {
 	return &AgentPool{
 		clients:       make(map[string]*agentEntry),
 		piIdentifiers: make(map[string]string),
-		resources:     make(map[string]*mfw.MaaFWAdapter),
+		resources:     make(map[string]*pooledResource),
 	}
 }
 
@@ -203,7 +211,6 @@ func (p *AgentPool) PreparePIAgent(agent protocol.AgentProfile, resourcePaths []
 
 func (p *AgentPool) Close() {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	for key, entry := range p.clients {
 		entry.connectMu.Lock()
 		if entry.client != nil {
@@ -215,11 +222,141 @@ func (p *AgentPool) Close() {
 		delete(p.clients, key)
 		entry.connectMu.Unlock()
 	}
-	for key, adapter := range p.resources {
-		adapter.Destroy()
+	pooledResources := make([]*pooledResource, 0, len(p.resources))
+	for key, pooled := range p.resources {
+		pooledResources = append(pooledResources, pooled)
 		delete(p.resources, key)
 	}
 	clear(p.piIdentifiers)
+	p.mu.Unlock()
+
+	for _, pooled := range pooledResources {
+		var cleanup func()
+		pooled.mu.Lock()
+		pooled.closed = true
+		if pooled.adapter != nil {
+			pooled.adapter.Destroy()
+			pooled.adapter = nil
+		}
+		cleanup = pooled.cleanup
+		pooled.cleanup = nil
+		pooled.stateKey = ""
+		pooled.mu.Unlock()
+		if cleanup != nil {
+			cleanup()
+		}
+	}
+}
+
+// SyncResource 确保共享 Resource 已创建且当前加载的内容与目标状态指纹一致。
+// 若共享资源尚未创建，直接按 prepare 结果一次性加载（避免首次 sandbox 运行先加载磁盘再立即重载）；
+// 若已存在，则在资源级细粒度锁下仅在状态变化时调用 prepare 并重载，且无论成败均接管新旧 cleanup 生命周期。
+func (p *AgentPool) SyncResource(
+	baseResolutions []mfw.ResourceBundleResolution,
+	stateKey string,
+	prepare func() ([]mfw.ResourceBundleResolution, func(), error),
+) error {
+	if len(baseResolutions) == 0 {
+		return fmt.Errorf("profile.resourcePaths 不能为空")
+	}
+	resourceKey := resourceBindingKeyFromResolutions(baseResolutions)
+
+	p.mu.Lock()
+	pooled := p.resources[resourceKey]
+	p.mu.Unlock()
+
+	if pooled == nil {
+		resolutions := baseResolutions
+		var cleanup func()
+		if prepare != nil {
+			var err error
+			resolutions, cleanup, err = prepare()
+			if err != nil {
+				return err
+			}
+		}
+		adapter, err := loadNewPooledAdapter(resolutions)
+		if err != nil {
+			if cleanup != nil {
+				cleanup()
+			}
+			return err
+		}
+
+		p.mu.Lock()
+		existing := p.resources[resourceKey]
+		if existing == nil {
+			p.resources[resourceKey] = &pooledResource{
+				adapter:  adapter,
+				stateKey: stateKey,
+				cleanup:  cleanup,
+			}
+			p.mu.Unlock()
+			return nil
+		}
+		p.mu.Unlock()
+
+		// 并发初始化时已有同 key 资源入池，回收本次冗余实例并复用已入池条目完成同步。
+		adapter.Destroy()
+		if cleanup != nil {
+			cleanup()
+		}
+		pooled = existing
+	}
+
+	var toCleanup []func()
+	defer func() {
+		for _, fn := range toCleanup {
+			if fn != nil {
+				fn()
+			}
+		}
+	}()
+
+	pooled.mu.Lock()
+	defer pooled.mu.Unlock()
+
+	if pooled.closed || pooled.adapter == nil {
+		return fmt.Errorf("共享资源已释放: %s", resourceKey)
+	}
+	if stateKey != "" && pooled.stateKey == stateKey {
+		return nil
+	}
+
+	resolutions := baseResolutions
+	var cleanup func()
+	if prepare != nil {
+		var err error
+		resolutions, cleanup, err = prepare()
+		if err != nil {
+			return err
+		}
+	}
+
+	prevCleanup := pooled.cleanup
+	if err := pooled.adapter.ReloadResolvedResources(resolutions); err != nil {
+		pooled.stateKey = ""
+		pooled.cleanup = nil
+		toCleanup = append(toCleanup, prevCleanup, cleanup)
+		return fmt.Errorf("重载共享资源失败: %w", err)
+	}
+	pooled.stateKey = stateKey
+	pooled.cleanup = cleanup
+	toCleanup = append(toCleanup, prevCleanup)
+	return nil
+}
+
+func loadNewPooledAdapter(resolutions []mfw.ResourceBundleResolution) (*mfw.MaaFWAdapter, error) {
+	adapter := mfw.NewMaaFWAdapter()
+	if err := adapter.LoadResolvedResources(resolutions); err != nil {
+		adapter.Destroy()
+		return nil, fmt.Errorf("加载资源失败: %w", err)
+	}
+	if adapter.GetResource() == nil {
+		adapter.Destroy()
+		return nil, fmt.Errorf("加载资源后资源实例为空")
+	}
+	return adapter, nil
 }
 
 func piAgentProfileKey(agent protocol.AgentProfile, resourceKey string, scope ...string) string {
@@ -235,19 +372,17 @@ func piAgentProfileKey(agent protocol.AgentProfile, resourceKey string, scope ..
 }
 
 func (p *AgentPool) sharedAdapterLocked(resourceKey string, resolutions []mfw.ResourceBundleResolution) (*mfw.MaaFWAdapter, error) {
-	if adapter := p.resources[resourceKey]; adapter != nil {
-		return adapter, nil
+	if pooled := p.resources[resourceKey]; pooled != nil {
+		return pooled.adapter, nil
 	}
-	adapter := mfw.NewMaaFWAdapter()
-	if err := adapter.LoadResolvedResources(resolutions); err != nil {
-		adapter.Destroy()
-		return nil, fmt.Errorf("加载资源失败: %w", err)
+	adapter, err := loadNewPooledAdapter(resolutions)
+	if err != nil {
+		return nil, err
 	}
-	if adapter.GetResource() == nil {
-		adapter.Destroy()
-		return nil, fmt.Errorf("加载资源后资源实例为空")
+	p.resources[resourceKey] = &pooledResource{
+		adapter:  adapter,
+		stateKey: computeBundleStateKey(resolutions, nil, nil),
 	}
-	p.resources[resourceKey] = adapter
 	return adapter, nil
 }
 

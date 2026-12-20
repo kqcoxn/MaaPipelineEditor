@@ -290,24 +290,43 @@ func (a *MaaFWAdapter) loadResolvedResourcesLocked(resolutions []ResourceBundleR
 }
 
 func (a *MaaFWAdapter) LoadResources(paths []string) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-
-	if len(paths) == 0 {
-		return fmt.Errorf("资源路径不能为空")
-	}
-	resolutions, err := ResolveResourceBundlePaths(paths)
-	if err != nil {
-		return err
-	}
-	return a.loadResolvedResourcesLocked(resolutions, nil)
+	return a.LoadResourcesWithProgress(paths, nil)
 }
 
 func (a *MaaFWAdapter) LoadResolvedResources(resolutions []ResourceBundleResolution) error {
+	return a.LoadResolvedResourcesWithProgress(resolutions, nil)
+}
+
+func (a *MaaFWAdapter) LoadResolvedResourcesWithProgress(resolutions []ResourceBundleResolution, progress ResourceLoadProgressFunc) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	return a.loadResolvedResourcesLocked(resolutions, nil)
+	return a.loadResolvedResourcesLocked(resolutions, progress)
+}
+
+// ReloadResolvedResources 在保留既有 Resource 实例（含已注册的 Custom Handler）的前提下清空并重新加载资源。
+func (a *MaaFWAdapter) ReloadResolvedResources(resolutions []ResourceBundleResolution) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	if len(resolutions) == 0 {
+		return fmt.Errorf("资源路径不能为空")
+	}
+	if a.resource == nil {
+		return a.loadResolvedResourcesLocked(resolutions, nil)
+	}
+	if err := a.resource.Clear(); err != nil {
+		return fmt.Errorf("清空资源失败: %w", err)
+	}
+	a.resourceLoaded = false
+	for i, resolution := range resolutions {
+		logger.Debug("MaaFW", "重载资源包 [%d/%d]: %s (%s)", i+1, len(resolutions), resolution.DisplayLabel(), resolution.Strategy.Description())
+		if err := loadResolvedResourceBundle(a.resource, resolution); err != nil {
+			return err
+		}
+	}
+	a.resourceLoaded = true
+	return nil
 }
 
 // CheckResourceBundles 按 MaaFramework 实际加载路径预检资源包，并在检查后立即释放资源。
