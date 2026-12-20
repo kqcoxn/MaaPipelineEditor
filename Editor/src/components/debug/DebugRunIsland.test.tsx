@@ -93,6 +93,42 @@ describe("调试悬浮状态条", () => {
     expect(screen.queryByText("已停止")).toBeNull();
   });
 
+  it("运行中聚焦并点击停止按钮后，停止完成仍会正常自动关闭", () => {
+    startRun();
+    function Harness() {
+      const { stopRun, stopPending } = useDebugStopControl();
+      return <DebugRunIsland stopPending={stopPending} onStop={stopRun} />;
+    }
+    render(<Harness />);
+    const stopButton = screen.getByRole("button", { name: /停.*止/ });
+    const shell = screen.getByRole("button", { name: "打开调试面板" }).closest("[data-hovered]")!;
+
+    // 模拟真实交互：悬停 -> 聚焦停止按钮（不经过 blur）-> 点击停止 -> 移开鼠标
+    fireEvent.mouseEnter(shell);
+    act(() => stopButton.focus());
+    fireEvent.click(stopButton);
+    fireEvent.mouseLeave(shell);
+
+    act(() => useDebugSessionStore.getState().setSessionSnapshot({ ...session, status: "stopping" }));
+    act(() => useDebugSessionStore.getState().setSessionSnapshot({ ...session, status: "completed" }));
+    act(() => useDebugTraceStore.setState({
+      displaySessions: [{
+        id: "live-session:run-1",
+        sessionId: "live-session",
+        runId: "run-1",
+        status: "stopped",
+        firstSeq: 1,
+        lastSeq: 2,
+        eventCount: 2,
+      }],
+    }));
+
+    expect(screen.getByText("已停止")).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(5500));
+    expect(screen.queryByText("已停止")).toBeNull();
+    expect(screen.queryByRole("button", { name: "打开调试面板" })).toBeNull();
+  });
+
   it("停止超过十秒提供恢复入口，保留真实状态，晚到的完成结果移除入口", () => {
     desktop.enabled = true;
     startRun();

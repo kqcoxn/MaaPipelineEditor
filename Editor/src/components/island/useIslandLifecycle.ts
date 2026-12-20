@@ -5,19 +5,18 @@ import type { IslandAutoHide, IslandController } from "./types";
 
 export interface IslandLifecycle extends IslandController {
   setHovered: (hovered: boolean) => void;
-  setFocused: (focused: boolean) => void;
 }
 
 export function useIslandLifecycle(
   identity: string | undefined,
   autoHide?: IslandAutoHide,
   onHidden?: () => void,
+  focused = false,
 ): IslandLifecycle {
   const [expanded, setExpandedState] = useState(false);
   const [visualExpanded, setVisualExpanded] = useState(false);
   const [detailsMounted, setDetailsMounted] = useState(false);
   const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
   const [exiting, setExiting] = useState(false);
   const [hidden, setHidden] = useState(false);
   const onHiddenRef = useRef(onHidden);
@@ -28,7 +27,6 @@ export function useIslandLifecycle(
     setVisualExpanded(false);
     setDetailsMounted(false);
     setHovered(false);
-    setFocused(false);
     setExiting(false);
     setHidden(false);
   }, [identity]);
@@ -94,6 +92,5 @@ export function useIslandLifecycle(
     toggleExpanded,
     dismiss,
     setHovered,
-    setFocused,
   };
 }
