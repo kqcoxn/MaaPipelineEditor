@@ -83,8 +83,10 @@ func createWindowsJunction(absTarget, linkPath string) error {
 }
 
 func buildMountPointReparseBuffer(absTarget string) ([]byte, error) {
-	printName := absTarget
-	substituteName := `\??\` + strings.TrimPrefix(absTarget, `\\?\`)
+	printName, substituteName, err := normalizeWindowsJunctionTarget(absTarget)
+	if err != nil {
+		return nil, err
+	}
 
 	subUTF16 := utf16.Encode([]rune(substituteName))
 	printUTF16 := utf16.Encode([]rune(printName))
@@ -120,4 +122,19 @@ func buildMountPointReparseBuffer(absTarget string) ([]byte, error) {
 	}
 	// PrintName NUL terminator 已由 make 零初始化
 	return buf, nil
+}
+
+// normalizeWindowsJunctionTarget 校验并归一化目录联接目标路径。
+// NTFS Mount Point 仅支持本地盘符路径；UNC（如 \\server\share 或 \\?\UNC\...）等路径直接返回错误，
+// 避免 FSCTL_SET_REPARSE_POINT 写入损坏的联接而跳过外层 os.Symlink 回退。
+func normalizeWindowsJunctionTarget(absTarget string) (printName string, substituteName string, err error) {
+	trimmed := strings.TrimPrefix(absTarget, `\\?\`)
+	if len(trimmed) < 2 || !isASCIILetter(trimmed[0]) || trimmed[1] != ':' || (len(trimmed) > 2 && trimmed[2] != '\\') {
+		return "", "", fmt.Errorf("目录联接仅支持本地盘符路径: %s", absTarget)
+	}
+	return trimmed, `\??\` + trimmed, nil
+}
+
+func isASCIILetter(ch byte) bool {
+	return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')
 }

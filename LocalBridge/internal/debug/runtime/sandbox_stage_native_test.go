@@ -255,14 +255,14 @@ func TestNativeSandboxStageIsolatesStaleDiskNodeParams(t *testing.T) {
 		}
 		return res, cleanup, err
 	}
-	if err := pool.SyncResource(baseResolutions, poolPlan.StateKey, materialize); err != nil {
+	if err := pool.SyncResource(baseResolutions, poolPlan.StateKey(), materialize); err != nil {
 		t.Fatalf("SyncResource(sandbox) failed: %v", err)
 	}
 	if materializeCalls != 1 {
 		t.Fatalf("expected 1 materialize call on cold sync, got %d", materializeCalls)
 	}
 	// 相同状态再次同步必须直接命中缓存，不重复构建沙盒临时目录
-	if err := pool.SyncResource(baseResolutions, poolPlan.StateKey, materialize); err != nil {
+	if err := pool.SyncResource(baseResolutions, poolPlan.StateKey(), materialize); err != nil {
 		t.Fatalf("SyncResource(sandbox cache hit) failed: %v", err)
 	}
 	if materializeCalls != 1 {
@@ -283,7 +283,7 @@ func TestNativeSandboxStageIsolatesStaleDiskNodeParams(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.SyncResource(baseResolutions, diskPlan.StateKey, diskPlan.Materialize); err != nil {
+	if err := pool.SyncResource(baseResolutions, diskPlan.StateKey(), diskPlan.Materialize); err != nil {
 		t.Fatalf("SyncResource(disk) failed: %v", err)
 	}
 	if _, err := os.Stat(poolStagedRoot); !os.IsNotExist(err) {
@@ -303,7 +303,7 @@ func TestNativeSandboxStageIsolatesStaleDiskNodeParams(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.SyncResource(baseResolutions, diskPlan2.StateKey, diskPlan2.Materialize); err != nil {
+	if err := pool.SyncResource(baseResolutions, diskPlan2.StateKey(), diskPlan2.Materialize); err != nil {
 		t.Fatalf("SyncResource(disk updated) failed: %v", err)
 	}
 	if _, err := poolRes.GetNodeJSON("AddedOnDisk"); err != nil {
@@ -314,7 +314,7 @@ func TestNativeSandboxStageIsolatesStaleDiskNodeParams(t *testing.T) {
 	coldPool := NewAgentPool()
 	t.Cleanup(coldPool.Close)
 	coldMaterializeCalls := 0
-	if err := coldPool.SyncResource(baseResolutions, poolPlan.StateKey, func() ([]mfw.ResourceBundleResolution, func(), error) {
+	if err := coldPool.SyncResource(baseResolutions, poolPlan.StateKey(), func() ([]mfw.ResourceBundleResolution, func(), error) {
 		coldMaterializeCalls++
 		return poolPlan.Materialize()
 	}); err != nil {

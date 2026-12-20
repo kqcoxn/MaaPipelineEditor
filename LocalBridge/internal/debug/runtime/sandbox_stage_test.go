@@ -111,7 +111,10 @@ func TestPrepareSandboxBundleStageLinksAssetsAndCleansUpSafely(t *testing.T) {
 	if err != nil {
 		t.Fatalf("planSandboxBundleStage failed: %v", err)
 	}
-	if !plan.Staged || !strings.HasPrefix(plan.StateKey, "sandbox:") {
+	if plan.stateKey != "" {
+		t.Fatalf("expected StateKey to be lazily computed, got %q", plan.stateKey)
+	}
+	if !plan.Staged || !strings.HasPrefix(plan.StateKey(), "sandbox:") {
 		t.Fatalf("expected staged sandbox plan, got %+v", plan)
 	}
 	stagedResolutions, cleanup, err := plan.Materialize()
@@ -184,7 +187,7 @@ func TestPrepareSandboxBundleStageSkipsNonSandboxOrUnsavedFile(t *testing.T) {
 		Profile: protocol.RunProfile{SavePolicy: "use-disk"},
 	}
 	plan, err := planSandboxBundleStage(bundleRoot, useDiskReq, resolutions)
-	if err != nil || plan.Staged || !strings.HasPrefix(plan.StateKey, "disk:") {
+	if err != nil || plan.Staged || !strings.HasPrefix(plan.StateKey(), "disk:") {
 		t.Fatalf("expected passthrough for use-disk, got plan=%+v err=%v", plan, err)
 	}
 	if gotRes, gotCleanup, err := plan.Materialize(); err != nil || gotCleanup != nil || len(gotRes) != len(resolutions) {
@@ -200,7 +203,7 @@ func TestPrepareSandboxBundleStageSkipsNonSandboxOrUnsavedFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if planAfterDiskWrite.StateKey == plan.StateKey {
+	if planAfterDiskWrite.StateKey() == plan.StateKey() {
 		t.Fatalf("expected disk StateKey to change after writing sibling pipeline file")
 	}
 
@@ -218,7 +221,7 @@ func TestPrepareSandboxBundleStageSkipsNonSandboxOrUnsavedFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if planAfterImageAdd.StateKey == planAfterDiskWrite.StateKey {
+	if planAfterImageAdd.StateKey() == planAfterDiskWrite.StateKey() {
 		t.Fatalf("expected StateKey to change after adding image asset")
 	}
 	if err := os.WriteFile(filepath.Join(imageDir, "btn.png"), []byte("png-v2-updated"), 0o644); err != nil {
@@ -230,7 +233,7 @@ func TestPrepareSandboxBundleStageSkipsNonSandboxOrUnsavedFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if planAfterImageEdit.StateKey == planAfterImageAdd.StateKey {
+	if planAfterImageEdit.StateKey() == planAfterImageAdd.StateKey() {
 		t.Fatalf("expected StateKey to change after modifying image asset")
 	}
 
@@ -297,5 +300,91 @@ func TestResolveRuntimeOverrideSkipsDefaultMaterializationWhenStaged(t *testing.
 	}
 	if got := numericValue(diagEntry["timeout"]); got != 5000 {
 		t.Fatalf("expected diagnostic merged timeout=5000, got %#v", diagEntry["timeout"])
+	}
+}
+
+func TestSandboxStageSymlinkAssetsAndPathMatching(t *testing.T) {
+	root := t.TempDir()
+	realBundle := filepath.Join(root, "real_bundle")
+	realPipeline := filepath.Join(realBundle, "pipeline")
+	sharedImage := filepath.Join(root, "shared_image")
+	sharedOCR := filepath.Join(root, "shared_ocr")
+	for _, dir := range []string{realPipeline, sharedImage, sharedOCR, filepath.Join(realBundle, "model")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	targetFile := filepath.Join(realPipeline, "main.json")
+	if err := os.WriteFile(targetFile, []byte(`{"Entry":{"action":"DoNothing"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sharedImageFile := filepath.Join(sharedImage, "btn.png")
+	if err := os.WriteFile(sharedImageFile, []byte("png-v1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sharedOCRFile := filepath.Join(sharedOCR, "rec.onnx")
+	if err := os.WriteFile(sharedOCRFile, []byte("onnx-v1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 顶层 image 目录、model/ocr 子目录及工作区 bundle 别名均为符号链接，并故意构造循环链接检验防环能力
+	if err := os.Symlink(sharedImage, filepath.Join(realBundle, "image")); err != nil {
+		t.Skipf("symlink not supported in current environment: %v", err)
+	}
+	if err := os.Symlink(sharedOCR, filepath.Join(realBundle, "model", "ocr")); err != nil {
+		t.Skipf("symlink not supported in current environment: %v", err)
+	}
+	if err := os.Symlink(sharedImage, filepath.Join(sharedImage, "loop")); err != nil {
+		t.Skipf("symlink not supported in current environment: %v", err)
+	}
+	linkedBundle := filepath.Join(root, "linked_bundle")
+	if err := os.Symlink(realBundle, linkedBundle); err != nil {
+		t.Skipf("symlink not supported in current environment: %v", err)
+	}
+
+	// 一侧通过软链路径、另一侧通过真实路径时，仍必须准确命中 bundle/pipeline
+	if rel, ok := relativePathWithinDir(filepath.Join(linkedBundle, "pipeline"), targetFile); !ok || rel != "main.json" {
+		t.Fatalf("expected symlink-normalized match, got ok=%v rel=%q", ok, rel)
+	}
+	if rel, ok := relativePathWithinDir(filepath.Join(linkedBundle, "pipeline"), filepath.Join(realPipeline, "sub", "new.json")); !ok || rel != filepath.Join("sub", "new.json") {
+		t.Fatalf("expected symlink-normalized match for non-existent file under existing dir, got ok=%v rel=%q", ok, rel)
+	}
+
+	resolutions, err := mfw.ResolveResourceBundlePaths([]string{realBundle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	useDiskReq := protocol.RunRequest{Profile: protocol.RunProfile{SavePolicy: "use-disk"}}
+
+	planBefore, err := planSandboxBundleStage(root, useDiskReq, resolutions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyBefore := planBefore.StateKey()
+
+	// 修改顶层软链 image/ 内的文件，指纹必须变化
+	if err := os.WriteFile(sharedImageFile, []byte("png-v2-changed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	planAfterImage, err := planSandboxBundleStage(root, useDiskReq, resolutions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyAfterImage := planAfterImage.StateKey()
+	if keyAfterImage == keyBefore {
+		t.Fatalf("expected StateKey to change after editing file inside symlinked image/ dir")
+	}
+
+	// 修改子目录软链 model/ocr/ 内的文件，指纹必须变化
+	if err := os.WriteFile(sharedOCRFile, []byte("onnx-v2-changed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	planAfterOCR, err := planSandboxBundleStage(root, useDiskReq, resolutions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if planAfterOCR.StateKey() == keyAfterImage {
+		t.Fatalf("expected StateKey to change after editing file inside symlinked model/ocr/ dir")
 	}
 }

@@ -137,7 +137,7 @@ func New(
 		}
 		// 先同步（必要时直接按目标沙盒/磁盘状态一次性创建）共享 Resource，
 		// 避免首次 sandbox 运行时 EnsureBound 先加载磁盘再立即 Clear 重载的双重开销。
-		if err := agentPool.SyncResource(baseResolutions, stagePlan.StateKey, stagePlan.Materialize); err != nil {
+		if err := agentPool.SyncResource(baseResolutions, stagePlan.StateKey(), stagePlan.Materialize); err != nil {
 			cleanup()
 			return nil, fmt.Errorf("同步共享资源失败: %w", err)
 		}
