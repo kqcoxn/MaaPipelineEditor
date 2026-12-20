@@ -123,7 +123,7 @@ func (h *Handler) Handle(msg models.Message, conn *server.Connection) *models.Me
 	case "/mpe/debug/artifact/get":
 		h.handleArtifactGet(conn, msg)
 	case "/mpe/debug/screenshot/capture":
-		h.handleScreenshotCapture(conn, msg)
+		go h.handleScreenshotCapture(conn, msg)
 	case "/mpe/debug/agent/test":
 		h.handleAgentTest(conn, msg)
 	case "/mpe/debug/agent/stop":
@@ -469,13 +469,43 @@ func (h *Handler) handleScreenshotCapture(conn *server.Connection, msg models.Me
 		return
 	}
 
-	ref, bounds, err := h.screenshots.Capture(sessionID, strings.TrimSpace(req.ControllerID), req.Force)
+	var resolution *mfw.ScreenshotResolution
+	if len(req.ScreenshotResolution) > 0 {
+		resolution, err = mfw.ParseOptionalScreenshotResolution(req.ScreenshotResolution)
+		if err != nil {
+			h.sendError(conn, "debug_invalid_request", err.Error(), nil)
+			return
+		}
+	}
+	virtualDisplayID := req.VirtualDisplayID
+	if virtualDisplayID != "" {
+		if err := mfw.ValidateVirtualDisplayID(virtualDisplayID); err != nil {
+			h.sendError(conn, "debug_invalid_request", err.Error(), nil)
+			return
+		}
+		if resolution == nil {
+			defaultRes := mfw.DefaultScreenshotResolution()
+			resolution = &defaultRes
+		}
+	}
+
+	ref, bounds, err := h.screenshots.Capture(sessionID, strings.TrimSpace(req.ControllerID), req.Force, resolution, virtualDisplayID)
 	if err != nil {
 		h.sendError(conn, "debug_screenshot_failed", err.Error(), map[string]interface{}{
 			"sessionId":    sessionID,
 			"controllerId": req.ControllerID,
 		})
 		return
+	}
+
+	eventData := map[string]interface{}{
+		"controllerId": req.ControllerID,
+		"force":        req.Force,
+		"width":        bounds.Dx(),
+		"height":       bounds.Dy(),
+	}
+	if virtualDisplayID != "" {
+		eventData["virtualDisplayId"] = virtualDisplayID
 	}
 
 	h.emitEvent(conn, protocol.Event{
@@ -485,12 +515,7 @@ func (h *Handler) handleScreenshotCapture(conn *server.Connection, msg models.Me
 		Phase:         "completed",
 		Status:        "captured",
 		ScreenshotRef: ref.ID,
-		Data: map[string]interface{}{
-			"controllerId": req.ControllerID,
-			"force":        req.Force,
-			"width":        bounds.Dx(),
-			"height":       bounds.Dy(),
-		},
+		Data:          eventData,
 	})
 }
 

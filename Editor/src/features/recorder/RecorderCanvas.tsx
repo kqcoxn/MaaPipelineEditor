@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, theme } from "antd";
 import { useCanvasViewport } from "@/hooks/useCanvasViewport";
 import { resolveNegativeROI } from "@/utils/data/roiNegativeCoord";
@@ -9,6 +9,8 @@ import styles from "./Recorder.module.less";
 
 export function RecorderCanvas({
   onClick,
+  toolbarExtra,
+  error,
 }: {
   onClick?: (
     frame: RecorderFrame,
@@ -16,6 +18,8 @@ export function RecorderCanvas({
     x: number,
     y: number,
   ) => void;
+  toolbarExtra?: ReactNode;
+  error?: string;
 }) {
   const open = useRecorderStore((s) => s.open);
   const current = useRecorderStore((s) => s.current);
@@ -29,12 +33,18 @@ export function RecorderCanvas({
   const { config } = current;
   const frame = heldFrame ?? (detailsOpen ? current.frame : liveFrame);
   const operating = !detailsOpen;
+  useEffect(() => {
+    setLastClick(undefined);
+  }, [frame?.controllerId, frame?.virtualDisplayId]);
   const viewport = useCanvasViewport({
     open,
     screenshot: frame?.image ?? null,
   });
   const { containerRef, imageRef, initializeImage } = viewport;
   const fittedSize = useRef("");
+  useEffect(() => {
+    if (!frame) fittedSize.current = "";
+  }, [frame]);
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -91,6 +101,7 @@ export function RecorderCanvas({
       <div className={styles.pictureTools}>
         <h3>{operating ? "设备画面" : "步骤截图"}</h3>
         <span className={styles.hint}>{operating ? "点击操作设备" : "只读回看 · 不操作设备"}</span>
+        {operating && toolbarExtra}
         <span className={styles.grow} />
         <div className={styles.zoomControls}>
           <Button type="text" onClick={viewport.handleZoomOut} aria-label="缩小画面">
@@ -107,11 +118,21 @@ export function RecorderCanvas({
       <div ref={viewport.containerRef} className={styles.viewport}>
         {!frame ? (
           <div className={styles.empty}>
-            连接设备后自动显示画面
-            <br />
-            {operating
-              ? "画面加载后即可直接点击设备"
-              : "该步骤没有可用截图"}
+            {operating && error ? (
+              <>
+                设备画面获取失败
+                <br />
+                {error}
+              </>
+            ) : (
+              <>
+                连接设备后自动显示画面
+                <br />
+                {operating
+                  ? "画面加载后即可直接点击设备"
+                  : "该步骤没有可用截图"}
+              </>
+            )}
           </div>
         ) : (
           <div

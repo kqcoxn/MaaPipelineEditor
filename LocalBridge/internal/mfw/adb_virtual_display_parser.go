@@ -6,8 +6,30 @@ import (
 	"strings"
 )
 
+type sfHeaderKind uint8
+
+const (
+	sfHeaderUnknown sfHeaderKind = iota
+	sfHeaderVirtual
+	sfHeaderPhysical
+)
+
+type sfVirtualDisplayEntry struct {
+	AdbVirtualDisplayInfo
+	LayerStack    int
+	HasLayerStack bool
+}
+
 func parseSurfaceFlingerVirtualDisplays(output string) ([]AdbVirtualDisplayInfo, error) {
-	result := []AdbVirtualDisplayInfo{}
+	entries, err := parseSurfaceFlingerVirtualDisplayEntries(output)
+	if err != nil {
+		return nil, err
+	}
+	return sfEntriesToInfos(entries), nil
+}
+
+func parseSurfaceFlingerVirtualDisplayEntries(output string) ([]sfVirtualDisplayEntry, error) {
+	result := []sfVirtualDisplayEntry{}
 	blocks := 0
 
 	var (
@@ -34,6 +56,10 @@ func parseSurfaceFlingerVirtualDisplays(output string) ([]AdbVirtualDisplayInfo,
 				if (result[i].Width == 0 || result[i].Height == 0) && info.Width > 0 && info.Height > 0 {
 					result[i].Width, result[i].Height = info.Width, info.Height
 				}
+				if !result[i].HasLayerStack && info.HasLayerStack {
+					result[i].LayerStack = info.LayerStack
+					result[i].HasLayerStack = true
+				}
 				return nil
 			}
 		}
@@ -52,12 +78,14 @@ func parseSurfaceFlingerVirtualDisplays(output string) ([]AdbVirtualDisplayInfo,
 			if err := flush(pos); err != nil {
 				return nil, err
 			}
-			if id, vHead, headName, ok := parseSFHeader(line); ok {
+			if id, kind, headName, ok := parseSFHeader(line); ok {
 				blocks++
-				curID = id
-				curVHead = vHead
-				curHeadName = headName
-				curStart = pos
+				if kind != sfHeaderPhysical {
+					curID = id
+					curVHead = kind == sfHeaderVirtual
+					curHeadName = headName
+					curStart = pos
+				}
 			}
 		}
 		pos = lineEnd + 1
@@ -78,14 +106,14 @@ func parseSurfaceFlingerVirtualDisplays(output string) ([]AdbVirtualDisplayInfo,
 	return result, nil
 }
 
-func parseSFHeader(line string) (string, bool, string, bool) {
+func parseSFHeader(line string) (string, sfHeaderKind, string, bool) {
 	s, vHead := line, false
 	if len(s) > 8 && strings.EqualFold(s[:7], "virtual") && (s[7] == ' ' || s[7] == '\t') {
 		vHead = true
 		s = strings.TrimLeft(s[8:], " \t")
 	}
 	if !strings.HasPrefix(s, "Display") || len(s) <= 8 || (s[7] != ' ' && s[7] != '\t') {
-		return "", false, "", false
+		return "", sfHeaderUnknown, "", false
 	}
 	s = strings.TrimLeft(s[8:], " \t")
 
@@ -94,30 +122,39 @@ func parseSFHeader(line string) (string, bool, string, bool) {
 		n++
 	}
 	if n == 0 || (n < len(s) && isWordByte(s[n])) {
-		return "", false, "", false
+		return "", sfHeaderUnknown, "", false
 	}
 
 	rest := s[n:]
-	low := strings.ToLower(rest)
 	isVirt := vHead ||
-		strings.Contains(low, "(virtual)") ||
-		strings.Contains(low, "(virtual,") ||
-		strings.Contains(low, "virtual display")
+		containsASCIIFold(rest, "(virtual)") ||
+		containsASCIIFold(rest, "(virtual,") ||
+		containsASCIIFold(rest, "virtual display")
+
+	if !isVirt && (containsASCIIFold(rest, "(physical)") || containsASCIIFold(rest, "(physical,")) {
+		return s[:n], sfHeaderPhysical, "", true
+	}
 
 	headName := ""
-	if isVirt && strings.Contains(low, "(virtual,") {
-		if _, after, ok := strings.Cut(rest, `"`); ok {
-			if q, _, ok := strings.Cut(after, `"`); ok {
-				headName = strings.TrimSpace(q)
+	kind := sfHeaderUnknown
+	if isVirt {
+		kind = sfHeaderVirtual
+		if containsASCIIFold(rest, "(virtual,") {
+			if _, after, ok := strings.Cut(rest, `"`); ok {
+				if q, _, ok := strings.Cut(after, `"`); ok {
+					headName = strings.TrimSpace(q)
+				}
 			}
 		}
 	}
-	return s[:n], isVirt, headName, true
+	return s[:n], kind, headName, true
 }
 
-func parseSFBlock(id string, vHead bool, headName, body string) (AdbVirtualDisplayInfo, bool, error) {
+func parseSFBlock(id string, vHead bool, headName, body string) (sfVirtualDisplayEntry, bool, error) {
 	var qName, uName string
 	var dims [4][2]int // 0:active 1:kv 2:single 3:rect
+	var layerStack int
+	var hasLayerStack bool
 	vTrue := vHead
 
 	for rem := body; rem != ""; {
@@ -160,12 +197,18 @@ func parseSFBlock(id string, vHead bool, headName, body string) (AdbVirtualDispl
 			switch {
 			case strings.EqualFold(key, "isvirtual"):
 				if hasWordFold(val, "false") {
-					return AdbVirtualDisplayInfo{}, false, nil
+					return sfVirtualDisplayEntry{}, false, nil
 				}
 				vTrue = vTrue || hasWordFold(val, "true")
 
 			case strings.EqualFold(key, "type") && hasWordFold(val, "virtual"):
 				vTrue = true
+
+			case !hasLayerStack && strings.EqualFold(key, "layerstack"):
+				if v, n := scanNonNegInt(val); n > 0 && (n == len(val) || !isWordByte(val[n])) {
+					layerStack = v
+					hasLayerStack = true
+				}
 
 			case sep == '=' && (key == "name" || key == "displayName"):
 				if strings.HasPrefix(val, `"`) {
@@ -226,13 +269,14 @@ func parseSFBlock(id string, vHead bool, headName, body string) (AdbVirtualDispl
 	}
 
 	if !vTrue {
-		return AdbVirtualDisplayInfo{}, false, nil
+		return sfVirtualDisplayEntry{}, false, nil
 	}
 	if !isValidVirtualDisplayID(id) {
-		return AdbVirtualDisplayInfo{}, false, fmt.Errorf("解析到无效的虚拟显示器 ID: %q", id)
+		return sfVirtualDisplayEntry{}, false, fmt.Errorf("解析到无效的虚拟显示器 ID: %q", id)
 	}
 
-	name := firstNonEmpty(qName, uName, headName)
+	// 独立拷贝短字符串，避免结果或缓存长期固定数 MB 的 dumpsys 原始缓冲区。
+	name := strings.Clone(firstNonEmpty(qName, uName, headName))
 	var w, h int
 	for _, p := range dims {
 		if p[0] > 0 && p[1] > 0 {
@@ -240,7 +284,11 @@ func parseSFBlock(id string, vHead bool, headName, body string) (AdbVirtualDispl
 			break
 		}
 	}
-	return AdbVirtualDisplayInfo{ID: id, Name: name, Width: w, Height: h}, true, nil
+	return sfVirtualDisplayEntry{
+		AdbVirtualDisplayInfo: AdbVirtualDisplayInfo{ID: strings.Clone(id), Name: name, Width: w, Height: h},
+		LayerStack:            layerStack,
+		HasLayerStack:         hasLayerStack,
+	}, true, nil
 }
 
 func firstNonEmpty(values ...string) string {
@@ -312,12 +360,20 @@ func parseRect(v string) (int, int) {
 }
 
 func scanPosInt(s string) (int, int) {
+	v, i := scanNonNegInt(s)
+	if i == 0 || v <= 0 {
+		return 0, 0
+	}
+	return v, i
+}
+
+func scanNonNegInt(s string) (int, int) {
 	v, i := 0, 0
 	for i < len(s) && s[i] >= '0' && s[i] <= '9' && i < 9 {
 		v = v*10 + int(s[i]-'0')
 		i++
 	}
-	if i == 0 || v <= 0 {
+	if i == 0 {
 		return 0, 0
 	}
 	return v, i
@@ -336,13 +392,42 @@ func containsAnyFold(s string, subs ...string) bool {
 	if len(s) < 10 {
 		return false
 	}
-	low := strings.ToLower(s)
 	for _, sub := range subs {
-		if strings.Contains(low, sub) {
+		if containsASCIIFold(s, sub) {
 			return true
 		}
 	}
 	return false
+}
+
+// containsASCIIFold 执行零分配 ASCII 大小写不敏感子串查找（sub 须为全小写 ASCII）。
+func containsASCIIFold(s, sub string) bool {
+	n := len(sub)
+	if n == 0 || len(s) < n {
+		return false
+	}
+	first := sub[0]
+	limit := len(s) - n
+	for i := 0; i <= limit; i++ {
+		if toLowerASCII(s[i]) != first {
+			continue
+		}
+		j := 1
+		for j < n && toLowerASCII(s[i+j]) == sub[j] {
+			j++
+		}
+		if j == n {
+			return true
+		}
+	}
+	return false
+}
+
+func toLowerASCII(b byte) byte {
+	if b >= 'A' && b <= 'Z' {
+		return b + ('a' - 'A')
+	}
+	return b
 }
 
 func hasWordFold(s, w string) bool {

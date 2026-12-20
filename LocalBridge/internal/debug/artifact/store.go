@@ -69,19 +69,29 @@ func (s *Store) AddPNG(sessionID string, artifactType string, img image.Image) (
 	if err := png.Encode(&buf, img); err != nil {
 		return protocol.ArtifactRef{}, fmt.Errorf("encode png artifact: %w", err)
 	}
+	return s.AddPNGBytes(sessionID, artifactType, buf.Bytes())
+}
+
+func (s *Store) AddPNGBytes(sessionID string, artifactType string, rawPNG []byte) (protocol.ArtifactRef, error) {
+	if sessionID == "" {
+		return protocol.ArtifactRef{}, fmt.Errorf("artifact missing sessionId")
+	}
+	if len(rawPNG) == 0 {
+		return protocol.ArtifactRef{}, fmt.Errorf("artifact png is empty")
+	}
 
 	ref := protocol.ArtifactRef{
 		ID:        uuid.NewString(),
 		SessionID: sessionID,
 		Type:      artifactType,
 		Mime:      "image/png",
-		Size:      int64(buf.Len()),
+		Size:      int64(len(rawPNG)),
 		CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
 	}
 	payload := protocol.ArtifactPayload{
 		Ref:      ref,
 		Encoding: "base64",
-		Content:  base64.StdEncoding.EncodeToString(buf.Bytes()),
+		Content:  base64.StdEncoding.EncodeToString(rawPNG),
 	}
 	s.put(payload)
 	return ref, nil

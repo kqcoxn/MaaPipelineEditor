@@ -7,7 +7,12 @@ import { useMFWStore } from "@/stores/connection/mfwStore";
 
 const originalConnection = useMFWStore.getState();
 beforeEach(() => {
-  useMFWStore.setState({ connectionStatus: "connected", controllerId: "device" });
+  useMFWStore.setState({
+    connectionStatus: "connected",
+    controllerId: "device",
+    controllerType: "adb",
+    selectedAdbVirtualDisplayId: null,
+  });
 });
 
 const io = vi.hoisted(() => ({ generate: vi.fn(), unmount: vi.fn() }));
@@ -21,10 +26,18 @@ vi.mock("./useRecorderLive", async () => {
 vi.mock("./useRecorderActions", () => ({
   useRecorderActions: () => ({ generate: io.generate }),
 }));
+vi.mock("@/components/panels/main/connection/VirtualDisplaySelect", () => ({
+  VirtualDisplaySelect: () => null,
+}));
 afterEach(() => {
   cleanup();
   useRecorderStore.getState().reset();
-  useMFWStore.setState({ connectionStatus: originalConnection.connectionStatus, controllerId: originalConnection.controllerId });
+  useMFWStore.setState({
+    connectionStatus: originalConnection.connectionStatus,
+    controllerId: originalConnection.controllerId,
+    controllerType: originalConnection.controllerType,
+    selectedAdbVirtualDisplayId: originalConnection.selectedAdbVirtualDisplayId,
+  });
   vi.resetAllMocks();
 });
 
@@ -127,4 +140,34 @@ it("resumes recording from review even before a live frame is available", async 
   expect(useRecorderStore.getState().detailsOpen).toBe(false);
   expect(useRecorderStore.getState().recording).toBe(true);
   expect(useRecorderStore.getState().steps).toEqual([step]);
+});
+
+it("keeps recording disabled until liveFrame matches the selected ADB virtual display", async () => {
+  useMFWStore.setState({
+    connectionStatus: "connected",
+    controllerId: "device",
+    controllerType: "adb",
+    selectedAdbVirtualDisplayId: "11529215049185310730",
+  });
+  useRecorderStore.getState().setOpen(true);
+  useRecorderStore.getState().setRecording(false);
+  useRecorderStore.getState().setLiveFrame({
+    image: "default-frame",
+    width: 800,
+    height: 600,
+    controllerId: "device",
+  });
+  render(<RecorderHost />);
+  const start = await screen.findByRole("button", { name: /开始录制/ });
+  expect(start).toBeDisabled();
+  act(() => {
+    useRecorderStore.getState().setLiveFrame({
+      image: "vd-frame",
+      width: 1280,
+      height: 720,
+      controllerId: "device",
+      virtualDisplayId: "11529215049185310730",
+    });
+  });
+  expect(start).toBeEnabled();
 });
