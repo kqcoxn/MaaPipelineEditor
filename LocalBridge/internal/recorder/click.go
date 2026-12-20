@@ -5,15 +5,17 @@ import (
 	"fmt"
 
 	maa "github.com/MaaXYZ/maa-framework-go/v4"
+	"github.com/kqcoxn/MaaPipelineEditor/LocalBridge/internal/mfw"
 )
 
 type ClickRequest struct {
-	RequestID    string `json:"request_id"`
-	ControllerID string `json:"controller_id"`
-	X            int    `json:"x"`
-	Y            int    `json:"y"`
-	Width        int    `json:"width"`
-	Height       int    `json:"height"`
+	RequestID        string `json:"request_id"`
+	ControllerID     string `json:"controller_id"`
+	VirtualDisplayID string `json:"virtual_display_id,omitempty"`
+	X                int    `json:"x"`
+	Y                int    `json:"y"`
+	Width            int    `json:"width"`
+	Height           int    `json:"height"`
 }
 
 func validateClick(req ClickRequest, width, height int) error {
@@ -30,23 +32,41 @@ func validateClick(req ClickRequest, width, height int) error {
 // The shown frame and the cached controller image must use the same coordinate space.
 func (s *Service) Click(ctx context.Context, req ClickRequest) Result {
 	result := Result{RequestID: req.RequestID, Boxes: []Box{}}
+	if req.VirtualDisplayID != "" {
+		if err := mfw.ValidateVirtualDisplayID(req.VirtualDisplayID); err != nil {
+			result.Error = err.Error()
+			return result
+		}
+	}
 	release, err := s.mfw.AcquireExecution("MPE Recorder", req.ControllerID)
 	if err != nil {
 		result.Error = err.Error()
 		return result
 	}
 	defer release()
-	info, err := s.mfw.ControllerManager().GetController(req.ControllerID)
-	if err != nil {
-		result.Error = err.Error()
-		return result
+	if req.VirtualDisplayID != "" {
+		err = s.mfw.ControllerManager().ClickAdbVirtualDisplay(
+			ctx,
+			req.ControllerID,
+			req.VirtualDisplayID,
+			req.X,
+			req.Y,
+			req.Width,
+			req.Height,
+		)
+	} else {
+		info, getErr := s.mfw.ControllerManager().GetController(req.ControllerID)
+		if getErr != nil {
+			result.Error = getErr.Error()
+			return result
+		}
+		ctrl, ok := info.Controller.(*maa.Controller)
+		if !ok || ctrl == nil {
+			result.Error = "控制器不可用"
+			return result
+		}
+		err = clickOnController(ctx, ctrl, req)
 	}
-	ctrl, ok := info.Controller.(*maa.Controller)
-	if !ok || ctrl == nil {
-		result.Error = "控制器不可用"
-		return result
-	}
-	err = clickOnController(ctx, ctrl, req)
 	success := err == nil
 	result.Success = success
 	result.ActionSuccess = &success

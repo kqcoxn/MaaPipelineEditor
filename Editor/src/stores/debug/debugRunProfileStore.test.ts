@@ -110,8 +110,45 @@ describe("debug profile entry recovery", () => {
       .buildRunRequest("single-node-run", target);
 
     expect(request.profile.controller).toMatchObject({ type: controllerType, options: { controllerId: "live-controller" } });
+    expect(request.profile.controller.options.virtualDisplayId).toBeUndefined();
     expect(request.target).toEqual(target);
     expect(request.profile.entry).toEqual(target);
+  });
+
+  it("includes selected ADB virtualDisplayId in debug run requests and omits it for non-ADB or default screen", () => {
+    const liveNode = makePipelineNode("p_1", "start");
+    const liveFile = {
+      fileName: "main.json",
+      nodes: [liveNode],
+      edges: [],
+      config: { prefix: "", filePath: "C:/resource/pipeline/main.json" },
+    };
+    useFileStore.setState({ currentFile: liveFile, files: [liveFile] });
+    useFlowStore.setState({ nodes: [liveNode], edges: [] });
+
+    useMFWStore.getState().setControllerInfo("adb", "adb-ctrl", { name: "Android" });
+    useMFWStore.getState().setAdbVirtualDisplayId("11529215048918000950");
+    // 即使旧 profile.controller.options 里残留过旧字段，也应以当前会话选择为准
+    useDebugRunProfileStore.getState().updateProfile({
+      controller: {
+        type: "adb",
+        options: { virtualDisplayId: "stale-id", virtual_display_id: "stale-id" },
+      },
+    });
+
+    const withVirtual = useDebugRunProfileStore
+      .getState()
+      .buildRunRequest("recognition-only");
+    expect(withVirtual.profile.controller.options.virtualDisplayId).toBe(
+      "11529215048918000950",
+    );
+    expect(withVirtual.profile.controller.options.virtual_display_id).toBeUndefined();
+
+    useMFWStore.getState().setAdbVirtualDisplayId(null);
+    const defaultScreen = useDebugRunProfileStore
+      .getState()
+      .buildRunRequest("recognition-only");
+    expect(defaultScreen.profile.controller.options.virtualDisplayId).toBeUndefined();
   });
 });
 

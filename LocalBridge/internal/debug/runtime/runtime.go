@@ -32,8 +32,9 @@ type Runtime struct {
 	policy        protocol.ArtifactPolicy
 	resourcePaths []string
 
-	adapter       *mfw.MaaFWAdapter
-	taskJob       *maa.TaskJob
+	adapter        *mfw.MaaFWAdapter
+	virtualDisplay *mfw.VirtualDisplayController
+	taskJob        *maa.TaskJob
 	stopJob       *maa.TaskJob
 	contextSinkID int64
 	taskerSinkID  int64
@@ -73,35 +74,60 @@ func New(
 	}
 
 	adapter := mfw.NewMaaFWAdapter()
+	var virtualDisplay *mfw.VirtualDisplayController
+	cleanup := func() {
+		adapter.Destroy()
+		if virtualDisplay != nil {
+			_ = mfw.DestroyController(virtualDisplay.Controller)
+		}
+	}
+
 	controllerID, err := ControllerID(req)
 	if err != nil {
-		adapter.Destroy()
+		cleanup()
 		return nil, err
 	}
 	controllerInfo, err := service.ControllerManager().GetController(controllerID)
 	if err != nil {
-		adapter.Destroy()
+		cleanup()
 		return nil, fmt.Errorf("获取控制器失败: %w", err)
 	}
 	controller, ok := controllerInfo.Controller.(*maa.Controller)
 	if !ok || controller == nil {
-		adapter.Destroy()
+		cleanup()
 		return nil, fmt.Errorf("控制器实例不可用: %s", controllerID)
 	}
 	if !controller.Connected() {
-		adapter.Destroy()
+		cleanup()
 		return nil, fmt.Errorf("控制器未连接: %s", controllerID)
 	}
 	resolution, err := mfw.ScreenshotResolutionFromControllerOptions(req.Profile.Controller.Options)
 	if err != nil {
-		adapter.Destroy()
+		cleanup()
 		return nil, fmt.Errorf("解析调试截图分辨率失败: %w", err)
 	}
-	if err := service.ControllerManager().SetScreenshotResolution(controllerID, resolution); err != nil {
-		adapter.Destroy()
+	virtualDisplayID, err := mfw.VirtualDisplayIDFromControllerOptions(req.Profile.Controller.Options)
+	if err != nil {
+		cleanup()
+		return nil, fmt.Errorf("解析调试虚拟显示器目标失败: %w", err)
+	}
+	activeController := controller
+	if virtualDisplayID != "" {
+		virtualDisplay, err = service.ControllerManager().NewAdbVirtualDisplayController(controllerID, virtualDisplayID)
+		if err != nil {
+			cleanup()
+			return nil, fmt.Errorf("创建虚拟显示器调试控制器失败: %w", err)
+		}
+		if err := mfw.ApplyScreenshotResolution(virtualDisplay.Controller, resolution); err != nil {
+			cleanup()
+			return nil, fmt.Errorf("设置虚拟显示器调试截图分辨率失败: %w", err)
+		}
+		activeController = virtualDisplay.Controller
+	} else if err := service.ControllerManager().SetScreenshotResolution(controllerID, resolution); err != nil {
+		cleanup()
 		return nil, fmt.Errorf("设置调试截图分辨率失败: %w", err)
 	}
-	adapter.SetController(controller, controllerInfo.Type, controllerInfo.UUID)
+	adapter.SetController(activeController, controllerInfo.Type, controllerInfo.UUID)
 
 	// 判断是否有启用的 agent，决定 Resource 的来源
 	enabledAgents := filterEnabledAgents(req.Profile.Agents)
@@ -117,7 +143,7 @@ func New(
 			}
 			if _, ensureErr := agentPool.EnsureBound(prepared, resourcePaths); ensureErr != nil {
 				if requiredAgent(prepared) {
-					adapter.Destroy()
+					cleanup()
 					return nil, fmt.Errorf("agent EnsureBound 失败: %w", ensureErr)
 				}
 			}
@@ -135,7 +161,7 @@ func New(
 			}
 		}
 		if poolResource == nil {
-			adapter.Destroy()
+			cleanup()
 			return nil, fmt.Errorf("agent pool resource 为空")
 		}
 		adapter.SetBorrowedResource(poolResource)
@@ -156,7 +182,7 @@ func New(
 				}
 				if err := connectAgent(prepared, client); err != nil {
 					if requiredAgent(prepared) {
-						adapter.Destroy()
+						cleanup()
 						return nil, fmt.Errorf("agent 连接失败: %w", err)
 					}
 				}
@@ -168,27 +194,32 @@ func New(
 		if err := adapter.LoadResourcesWithProgress(resourcePaths, func(index int, total int, resolution mfw.ResourceBundleResolution, status string, err error) {
 			emitResourceLoadDiagnostic(sessionID, runID, emit, index, total, resolution, status, err)
 		}); err != nil {
-			adapter.Destroy()
+			cleanup()
 			return nil, fmt.Errorf("加载资源失败: %w", err)
 		}
 	}
 
 	overrideBundle, err := buildPipelineOverrideBundle(root, req)
 	if err != nil {
-		adapter.Destroy()
+		cleanup()
 		return nil, err
 	}
 	override := overrideBundle.Merged
 	emitPipelineOverrideDiagnostics(sessionID, runID, emit, entry, overrideBundle)
 	if isDirectMode(req.Mode) {
 		if err := adapter.OverridePipeline(override); err != nil {
-			adapter.Destroy()
+			cleanup()
 			return nil, fmt.Errorf("应用 pipeline override 失败: %w", err)
 		}
 	}
 
 	if err := adapter.InitTasker(); err != nil {
-		adapter.Destroy()
+		cleanup()
+		if virtualDisplay != nil {
+			if scErr := virtualDisplay.LastScreencapError(); scErr != nil {
+				return nil, fmt.Errorf("初始化任务截图失败: %w", scErr)
+			}
+		}
 		return nil, fmt.Errorf("初始化 Tasker 失败: %w", err)
 	}
 
@@ -211,9 +242,10 @@ func New(
 		resolver:      req.ResolverSnapshot,
 		override:      override,
 		policy:        policy,
-		resourcePaths: resourcePaths,
-		adapter:       adapter,
-		contextSinkID: contextSinkID,
+		resourcePaths:  resourcePaths,
+		adapter:        adapter,
+		virtualDisplay: virtualDisplay,
+		contextSinkID:  contextSinkID,
 		taskerSinkID:  taskerSinkID,
 		agentPool:     agentPool,
 		emit:          emit,

@@ -27,24 +27,90 @@ type templateParams struct {
 
 func (p templateParams) MarshalJSON() ([]byte, error) { return json.Marshal(p.Values) }
 
+func (s *Service) prepareExecuteTarget(
+	ctx context.Context,
+	req Request,
+) (image.Image, *maa.Controller, *mfw.VirtualDisplayController, error) {
+	cm := s.mfw.ControllerManager()
+	if req.VirtualDisplayID == "" {
+		info, err := cm.GetController(req.ControllerID)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		ctrl, ok := info.Controller.(*maa.Controller)
+		if !ok || ctrl == nil {
+			return nil, nil, nil, fmt.Errorf("控制器不可用")
+		}
+		img, err := cm.CaptureImage(req.ControllerID, true)
+		return img, ctrl, nil, err
+	}
+
+	vdCtrl, err := cm.NewAdbVirtualDisplayController(req.ControllerID, req.VirtualDisplayID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = mfw.DestroyController(vdCtrl.Controller)
+		}
+	}()
+
+	var resolution *mfw.ScreenshotResolution
+	if len(req.ScreenshotResolution) > 0 {
+		resolution, err = mfw.ParseOptionalScreenshotResolution(req.ScreenshotResolution)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+	} else if res, ok := cm.LastVirtualDisplayResolution(req.ControllerID, req.VirtualDisplayID); ok {
+		resolution = &res
+	}
+	if resolution != nil {
+		if err := mfw.ApplyScreenshotResolution(vdCtrl.Controller, *resolution); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, nil, err
+	}
+	job, postErr := vdCtrl.Controller.PostScreencap()
+	if postErr != nil || job == nil {
+		if postErr != nil {
+			return nil, nil, nil, fmt.Errorf("提交虚拟显示器截图失败: %w", postErr)
+		}
+		return nil, nil, nil, fmt.Errorf("提交虚拟显示器截图失败")
+	}
+	job.Wait()
+	if !job.Success() {
+		if capErr := vdCtrl.LastScreencapError(); capErr != nil {
+			return nil, nil, nil, capErr
+		}
+		return nil, nil, nil, fmt.Errorf("虚拟显示器截图失败")
+	}
+	img, err := vdCtrl.Controller.CacheImage()
+	if err != nil || img == nil {
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		return nil, nil, nil, fmt.Errorf("读取虚拟显示器截图缓存失败")
+	}
+	cleanup = false
+	return img, vdCtrl.Controller, vdCtrl, nil
+}
+
 func (s *Service) runNative(ctx context.Context, req Request, result *Result) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	var img image.Image
 	var ctrl *maa.Controller
+	var vdCtrl *mfw.VirtualDisplayController
 	var err error
 	if req.Mode == "execute" {
-		info, e := s.mfw.ControllerManager().GetController(req.ControllerID)
-		if e != nil {
-			return e
+		img, ctrl, vdCtrl, err = s.prepareExecuteTarget(ctx, req)
+		if vdCtrl != nil {
+			defer mfw.DestroyController(vdCtrl.Controller)
 		}
-		var ok bool
-		ctrl, ok = info.Controller.(*maa.Controller)
-		if !ok || ctrl == nil {
-			return fmt.Errorf("控制器不可用")
-		}
-		img, err = s.mfw.ControllerManager().CaptureImage(req.ControllerID, true)
 	} else {
 		img, err = decodeImage(req.Image)
 	}
@@ -62,7 +128,13 @@ func (s *Service) runNative(ctx context.Context, req Request, result *Result) er
 	if req.Mode == "execute" && (req.Width != result.Width || req.Height != result.Height) {
 		return fmt.Errorf("设备截图尺寸已变化，请重新检查 ROI 和点击目标")
 	}
-	return runOnImage(ctx, req, img, ctrl, result)
+	err = runOnImage(ctx, req, img, ctrl, result)
+	if err != nil && vdCtrl != nil && ctx.Err() == nil {
+		if actionErr := vdCtrl.LastActionError(); actionErr != nil {
+			return actionErr
+		}
+	}
+	return err
 }
 
 func runOnImage(ctx context.Context, req Request, img image.Image, ctrl *maa.Controller, result *Result) error {

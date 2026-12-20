@@ -142,3 +142,35 @@ func TestSuggestionCancellationDoesNotAcquireDeviceExecution(t *testing.T) {
 	}
 	service.suggestionMu.Unlock()
 }
+
+func TestRequestValidateVirtualDisplayID(t *testing.T) {
+	target := [4]int{10, 20, 1, 1}
+	base := Request{
+		Mode:         "execute",
+		ControllerID: "adb-1",
+		Width:        1280,
+		Height:       720,
+		Step:         Step{Recognition: "DirectHit", Action: "Click", Target: &target},
+	}
+	base.VirtualDisplayID = "11529215049185310730"
+	if err := base.Validate(); err != nil {
+		t.Fatalf("expected valid virtual display id to pass, got %v", err)
+	}
+	for _, invalid := range []string{"abc", "12;rm", " 42 "} {
+		req := base
+		req.VirtualDisplayID = invalid
+		if err := req.Validate(); err == nil {
+			t.Fatalf("expected invalid virtual display id %q to fail validation", invalid)
+		}
+	}
+	validRes := base
+	validRes.ScreenshotResolution = map[string]interface{}{"target_short_side": 1080}
+	if err := validRes.Validate(); err != nil {
+		t.Fatalf("expected valid screenshot_resolution to pass, got %v", err)
+	}
+	invalidRes := base
+	invalidRes.ScreenshotResolution = map[string]interface{}{"target_short_side": -1}
+	if err := invalidRes.Validate(); err == nil {
+		t.Fatalf("expected negative target_short_side to fail validation")
+	}
+}

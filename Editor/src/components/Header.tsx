@@ -209,7 +209,7 @@ const DeviceConnectionButton: React.FC<{ onOpenPanel: () => void }> = ({
           isConnecting
             ? "正在连接设备"
             : virtualDisplaySummary
-              ? `点击管理设备连接（手动截图目标：${virtualDisplaySummary}）`
+              ? `点击管理设备连接（虚拟显示器：${virtualDisplaySummary}）`
               : "点击管理设备连接"
         }
       >

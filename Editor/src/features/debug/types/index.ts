@@ -403,6 +403,8 @@ export interface DebugScreenshotCaptureRequest {
   sessionId?: string;
   controllerId?: string;
   force?: boolean;
+  virtualDisplayId?: string;
+  screenshotResolution?: Record<string, unknown>;
 }
 
 export interface DebugAgentTestRequest {

@@ -154,6 +154,15 @@ func (s *Service) checkController(req protocol.RunRequest) []protocol.Diagnostic
 			Message:  "缺少 profile.controller.options.controllerId",
 		}}
 	}
+	virtualDisplayID, err := mfw.VirtualDisplayIDFromControllerOptions(req.Profile.Controller.Options)
+	if err != nil {
+		return []protocol.Diagnostic{{
+			Severity: "error",
+			Code:     "debug.controller.invalid_virtual_display",
+			Message:  err.Error(),
+			Data:     map[string]interface{}{"controllerId": controllerID},
+		}}
+	}
 	if s.mfwService == nil {
 		return []protocol.Diagnostic{{
 			Severity: "error",
@@ -176,6 +185,14 @@ func (s *Service) checkController(req protocol.RunRequest) []protocol.Diagnostic
 			Code:     "debug.controller.disconnected",
 			Message:  "controller 未连接",
 			Data:     map[string]interface{}{"controllerId": controllerID},
+		}}
+	}
+	if virtualDisplayID != "" && !strings.EqualFold(info.Type, "ADB") {
+		return []protocol.Diagnostic{{
+			Severity: "error",
+			Code:     "debug.controller.virtual_display_unsupported",
+			Message:  "仅 ADB 控制器支持 Android 虚拟显示器调试截图",
+			Data:     map[string]interface{}{"controllerId": controllerID, "controllerType": info.Type, "virtualDisplayId": virtualDisplayID},
 		}}
 	}
 	return nil

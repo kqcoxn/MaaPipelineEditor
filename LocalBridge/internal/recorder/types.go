@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"strings"
+
+	"github.com/kqcoxn/MaaPipelineEditor/LocalBridge/internal/mfw"
 )
 
 type Step struct {
@@ -17,14 +19,16 @@ type Step struct {
 	Offset      [4]int  `json:"target_offset"`
 }
 type Request struct {
-	RequestID    string `json:"request_id"`
-	Mode         string `json:"mode"`
-	ControllerID string `json:"controller_id"`
-	ResourcePath string `json:"resource_path"`
-	Image        string `json:"base_image"`
-	Width        int    `json:"width"`
-	Height       int    `json:"height"`
-	Step         Step   `json:"step"`
+	RequestID            string                 `json:"request_id"`
+	Mode                 string                 `json:"mode"`
+	ControllerID         string                 `json:"controller_id"`
+	VirtualDisplayID     string                 `json:"virtual_display_id,omitempty"`
+	ScreenshotResolution map[string]interface{} `json:"screenshot_resolution,omitempty"`
+	ResourcePath         string                 `json:"resource_path"`
+	Image                string                 `json:"base_image"`
+	Width                int                    `json:"width"`
+	Height               int                    `json:"height"`
+	Step                 Step                   `json:"step"`
 }
 type Box struct {
 	X      int     `json:"x"`
@@ -75,6 +79,16 @@ func (r Request) Validate() error {
 	}
 	if r.Mode == "execute" && s.Recognition == "DirectHit" && s.Action == "Click" && s.Target == nil {
 		return fmt.Errorf("直接点击必须指定固定目标")
+	}
+	if r.VirtualDisplayID != "" {
+		if err := mfw.ValidateVirtualDisplayID(r.VirtualDisplayID); err != nil {
+			return err
+		}
+	}
+	if len(r.ScreenshotResolution) > 0 {
+		if _, err := mfw.ParseOptionalScreenshotResolution(r.ScreenshotResolution); err != nil {
+			return err
+		}
 	}
 	if r.Mode == "execute" && (r.ControllerID == "" || r.Width <= 0 || r.Height <= 0) {
 		return fmt.Errorf("请先获取设备截图")

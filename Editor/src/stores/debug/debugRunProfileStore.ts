@@ -24,7 +24,10 @@ import {
   type LocalFileInfo,
   type ResourceBundle,
 } from "@/stores/project/localFileStore";
-import { useMFWStore } from "@/stores/connection/mfwStore";
+import {
+  selectActiveAdbVirtualDisplayId,
+  useMFWStore,
+} from "@/stores/connection/mfwStore";
 import {
   getScreenshotResolutionParams,
   useConfigStore,
@@ -251,6 +254,8 @@ function omitRuntimeControllerOptions(
   delete next.controllerId;
   delete next.controller_id;
   delete next.screenshotResolution;
+  delete next.virtualDisplayId;
+  delete next.virtual_display_id;
   return next;
 }
 
@@ -437,12 +442,17 @@ export const useDebugRunProfileStore = create<DebugRunProfileState>(
           mfwState.connectionStatus === "connected"
             ? mfwState.controllerId
             : undefined;
+        const virtualDisplayId =
+          mfwState.connectionStatus === "connected"
+            ? selectActiveAdbVirtualDisplayId(mfwState)
+            : undefined;
         const controllerOptions = {
           ...omitRuntimeControllerOptions(storeProfile.controller.options),
           screenshotResolution: getScreenshotResolutionParams(
             useConfigStore.getState().configs,
           ),
           ...(liveControllerId && { controllerId: liveControllerId }),
+          ...(virtualDisplayId && { virtualDisplayId }),
         };
         const requestInput: DebugRunInput = { ...input };
         const normalizedInput = Object.fromEntries(

@@ -19,6 +19,8 @@ export interface RecorderFrame {
   width: number;
   height: number;
   controllerId: string;
+  virtualDisplayId?: string;
+  screenshotResolution?: Record<string, unknown>;
 }
 export interface RecorderResult {
   request_id: string;
@@ -51,6 +53,8 @@ export type RunMode = "preview" | "execute" | "extract" | "suggest";
 export interface RunRequest {
   mode: RunMode;
   controller_id: string;
+  virtual_display_id?: string;
+  screenshot_resolution?: Record<string, unknown>;
   resource_path?: string;
   base_image?: string;
   width?: number;
@@ -129,6 +133,14 @@ export function makeRunRequest(
   return {
     mode,
     controller_id: controllerId,
+    ...(mode === "execute" && step.frame?.virtualDisplayId
+      ? {
+          virtual_display_id: step.frame.virtualDisplayId,
+          ...(step.frame.screenshotResolution
+            ? { screenshot_resolution: step.frame.screenshotResolution }
+            : {}),
+        }
+      : {}),
     resource_path: resourcePath || undefined,
     base_image: mode === "execute" ? undefined : step.frame?.image,
     width: step.frame?.width,

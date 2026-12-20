@@ -6,7 +6,10 @@ import {
   fileProtocol,
 } from "../../../services/server";
 import { useDebugSessionStore } from "@/stores/debug/debugSessionStore";
-import { useConfigStore } from "@/stores/app/configStore";
+import {
+  getScreenshotResolutionParams,
+  useConfigStore,
+} from "@/stores/app/configStore";
 import { useDebugModalMemoryStore } from "@/stores/debug/debugModalMemoryStore";
 import { useDebugTraceStore } from "@/stores/debug/debugTraceStore";
 import { useDebugArtifactStore } from "@/stores/debug/debugArtifactStore";
@@ -14,6 +17,7 @@ import { useDebugDiagnosticsStore } from "@/stores/debug/debugDiagnosticsStore";
 import { useDebugRunProfileStore } from "@/stores/debug/debugRunProfileStore";
 import { useDebugOverrideStore } from "@/stores/debug/debugOverrideStore";
 import {
+  selectActiveAdbVirtualDisplayId,
   useMFWStore,
 } from "@/stores/connection/mfwStore";
 import { useWSStore } from "@/stores/connection/wsStore";
@@ -172,6 +176,7 @@ export function useDebugModalController() {
       controllerType: state.controllerType,
       controllerId: state.controllerId,
       deviceInfo: state.deviceInfo,
+      selectedAdbVirtualDisplayId: state.selectedAdbVirtualDisplayId,
     })),
   );
   const { semanticRevision, topologyRevision } = useFlowStore(
@@ -505,12 +510,21 @@ export function useDebugModalController() {
   const { stopRun, stopPending } = useDebugStopControl();
 
   const captureScreenshot = () => {
+    const isControllerConnected = mfwState.connectionStatus === "connected";
     captureScreenshotAction(
       {
         client: debugProtocolClient,
         connected,
-        controllerId: mfwState.controllerId ?? undefined,
+        controllerId: isControllerConnected
+          ? (mfwState.controllerId ?? undefined)
+          : undefined,
         sessionId: session?.sessionId,
+        virtualDisplayId: isControllerConnected
+          ? selectActiveAdbVirtualDisplayId(mfwState)
+          : undefined,
+        screenshotResolution: getScreenshotResolutionParams(
+          useConfigStore.getState().configs,
+        ),
       },
       () => {
         setActivePanel("overview");

@@ -23,7 +23,7 @@ interface RecorderActions {
   setOpen: (open: boolean) => void;
   setRecording: (recording: boolean) => void;
   setDetailsOpen: (open: boolean) => void;
-  setLiveFrame: (frame: RecorderFrame) => void;
+  setLiveFrame: (frame?: RecorderFrame) => void;
   appendCapture: (step: RecorderStep) => void;
   finishCapture: (
     id: string,

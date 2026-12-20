@@ -69,6 +69,7 @@ type ControllerInfo struct {
 	address            string
 	screenshotGate     screenshotGate
 	virtualScreencapMu sync.Mutex
+	virtualDisplays    virtualDisplayCache
 	lifecycleMu        sync.Mutex
 	releaseADB         func()
 }

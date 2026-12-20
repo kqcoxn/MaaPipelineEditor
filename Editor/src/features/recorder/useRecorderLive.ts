@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { mfwProtocol, recorderProtocol } from "@/services/server";
 import {
   getLiveScreenFrameInterval,
+  getScreenshotResolutionParams,
   useConfigStore,
 } from "@/stores/app/configStore";
-import { useMFWStore } from "@/stores/connection/mfwStore";
+import {
+  selectActiveAdbVirtualDisplayId,
+  useMFWStore,
+} from "@/stores/connection/mfwStore";
 import { message } from "@/utils/ui/antdAppApi";
 import { useRecorderStore } from "./store";
 import { enqueueSuggestion } from "./suggestions";
@@ -13,12 +17,50 @@ import type { RecorderFrame, RecorderStep } from "./types";
 
 export function useRecorderLive(active = true) {
   const refreshRate = useConfigStore((s) => s.configs.liveScreenRefreshRate);
+  const resolutionMode = useConfigStore(
+    (s) => s.configs.screenshotResolutionMode,
+  );
+  const resolutionValue = useConfigStore(
+    (s) => s.configs.screenshotResolutionValue,
+  );
+  const expandWidth = useConfigStore((s) => s.configs.screenshotExpandWidth);
+  const expandHeight = useConfigStore((s) => s.configs.screenshotExpandHeight);
   const controllerId = useMFWStore((s) => s.controllerId);
+  const virtualDisplayId = useMFWStore(selectActiveAdbVirtualDisplayId);
+  const virtualResolutionParams = useMemo(
+    () =>
+      virtualDisplayId
+        ? getScreenshotResolutionParams({
+            screenshotResolutionMode: resolutionMode,
+            screenshotResolutionValue: resolutionValue,
+            screenshotExpandWidth: expandWidth,
+            screenshotExpandHeight: expandHeight,
+          })
+        : undefined,
+    [
+      virtualDisplayId,
+      resolutionMode,
+      resolutionValue,
+      expandWidth,
+      expandHeight,
+    ],
+  );
   const detailsOpen = useRecorderStore((s) => s.detailsOpen);
   const open = useRecorderStore((s) => s.open);
   const refreshNow = useRef<() => void>(() => {});
   const [error, setError] = useState<string>();
   const [actualFrameRate, setActualFrameRate] = useState(0);
+  useEffect(() => {
+    const currentFrame = useRecorderStore.getState().liveFrame;
+    if (
+      currentFrame &&
+      (currentFrame.controllerId !== controllerId ||
+        currentFrame.virtualDisplayId !== virtualDisplayId)
+    ) {
+      useRecorderStore.getState().setLiveFrame(undefined);
+    }
+    setError(undefined);
+  }, [controllerId, virtualDisplayId]);
   useEffect(() => {
     setActualFrameRate(0);
     if (!active || !open || detailsOpen || !controllerId) return;
@@ -52,10 +94,25 @@ export function useRecorderLive(active = true) {
       ) {
         try {
           const result = await mfwProtocol.requestScreencap(
-            { controller_id: controllerId, use_cache: false, background: true },
+            {
+              controller_id: controllerId,
+              use_cache: false,
+              background: true,
+              ...(virtualDisplayId
+                ? {
+                    ...virtualResolutionParams,
+                    virtual_display_id: virtualDisplayId,
+                  }
+                : {}),
+            },
             abort.signal,
           );
-          if (stopped || useMFWStore.getState().controllerId !== controllerId)
+          const latestMfw = useMFWStore.getState();
+          if (
+            stopped ||
+            latestMfw.controllerId !== controllerId ||
+            selectActiveAdbVirtualDisplayId(latestMfw) !== virtualDisplayId
+          )
             return;
           if (result.success && result.image && result.width && result.height) {
             useRecorderStore.getState().setLiveFrame({
@@ -63,6 +120,14 @@ export function useRecorderLive(active = true) {
               width: result.width,
               height: result.height,
               controllerId,
+              ...(virtualDisplayId
+                ? {
+                    virtualDisplayId,
+                    ...(virtualResolutionParams
+                      ? { screenshotResolution: virtualResolutionParams }
+                      : {}),
+                  }
+                : {}),
             });
             frameCount++;
             setError(undefined);
@@ -71,7 +136,7 @@ export function useRecorderLive(active = true) {
             retryDelay = 1000;
           } else retryDelay = Math.max(interval, 100);
         } catch (e) {
-          if (!stopped) setError(String(e));
+          if (!stopped) setError(e instanceof Error ? e.message : String(e));
           retryDelay = 1000;
         }
       }
@@ -98,7 +163,15 @@ export function useRecorderLive(active = true) {
       clearInterval(sampleTimer);
       clearTimeout(timer);
     };
-  }, [active, controllerId, detailsOpen, open, refreshRate]);
+  }, [
+    active,
+    controllerId,
+    virtualDisplayId,
+    virtualResolutionParams,
+    detailsOpen,
+    open,
+    refreshRate,
+  ]);
 
   const click = async (
     frame: RecorderFrame,
@@ -108,11 +181,14 @@ export function useRecorderLive(active = true) {
   ) => {
     const state = useRecorderStore.getState();
     if (!active || state.busy || state.detailsOpen) return;
+    const latestMfw = useMFWStore.getState();
     if (
-      !controllerId ||
-      useMFWStore.getState().controllerId !== frame.controllerId
+      latestMfw.connectionStatus !== "connected" ||
+      !latestMfw.controllerId ||
+      latestMfw.controllerId !== frame.controllerId ||
+      selectActiveAdbVirtualDisplayId(latestMfw) !== frame.virtualDisplayId
     ) {
-      message.warning("设备已变化，请等待画面刷新");
+      message.warning("设备或显示目标已变化，请等待画面刷新");
       return;
     }
     if (state.recording && state.steps.length >= 200) {
@@ -127,6 +203,9 @@ export function useRecorderLive(active = true) {
       // Dispatch first; screenshot/candidate processing must not delay input.
       const pending = recorderProtocol.click({
         controller_id: frame.controllerId,
+        ...(frame.virtualDisplayId
+          ? { virtual_display_id: frame.virtualDisplayId }
+          : {}),
         x,
         y,
         width: frame.width,

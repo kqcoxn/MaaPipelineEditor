@@ -2,7 +2,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useRecorderStore } from "./store";
 import { useMFWStore } from "@/stores/connection/mfwStore";
-import type { RecorderFrame, RecorderResult } from "./types";
+import { makeRunRequest, newStep, type RecorderFrame, type RecorderResult } from "./types";
 import { candidateRect } from "./capture";
 const io = vi.hoisted(() => ({
   click: vi.fn(),
@@ -30,6 +30,8 @@ beforeEach(() => {
   useRecorderStore.getState().setBusy(false);
   useMFWStore.setState({
     controllerId: "device",
+    controllerType: "adb",
+    selectedAdbVirtualDisplayId: null,
     connectionStatus: "connected",
   });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
@@ -193,6 +195,102 @@ it("suspends screenshots and device input during close confirmation and resumes 
     expect(io.screenshot).toHaveBeenCalledTimes(2);
   } finally {
     cleanup();
+    vi.useRealTimers();
+  }
+});
+
+it("follows selected ADB virtual display for live screencap and clicks, and guards target switches", async () => {
+  vi.useFakeTimers();
+  const { useConfigStore } = await import("@/stores/app/configStore");
+  const prevMode = useConfigStore.getState().configs.screenshotResolutionMode;
+  const prevValue = useConfigStore.getState().configs.screenshotResolutionValue;
+  useConfigStore.getState().setConfig("screenshotResolutionMode", "shortSide");
+  useConfigStore.getState().setConfig("screenshotResolutionValue", 1080);
+  useMFWStore.setState({
+    controllerId: "device",
+    controllerType: "adb",
+    selectedAdbVirtualDisplayId: "11529215049185310730",
+    connectionStatus: "connected",
+  });
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    value: "visible",
+  });
+  io.screenshot.mockResolvedValue({
+    success: true,
+    image: "vd-frame",
+    width: 1280,
+    height: 720,
+  });
+  io.click.mockResolvedValue({ success: true });
+  useRecorderStore.getState().setOpen(true);
+
+  try {
+    let hook!: ReturnType<typeof renderHook<ReturnType<typeof useRecorderLive>, unknown>>;
+    await act(async () => {
+      hook = renderHook(() => useRecorderLive());
+      await Promise.resolve();
+    });
+    const { result } = hook;
+    expect(io.screenshot).toHaveBeenCalledWith(
+      {
+        controller_id: "device",
+        use_cache: false,
+        background: true,
+        target_short_side: 1080,
+        virtual_display_id: "11529215049185310730",
+      },
+      expect.any(AbortSignal),
+    );
+    const liveFrame = useRecorderStore.getState().liveFrame;
+    expect(liveFrame).toEqual({
+      image: "vd-frame",
+      width: 1280,
+      height: 720,
+      controllerId: "device",
+      virtualDisplayId: "11529215049185310730",
+      screenshotResolution: { target_short_side: 1080 },
+    });
+
+    await act(async () => {
+      await result.current.click(liveFrame!, new Image(), 100, 200);
+      await Promise.resolve();
+    });
+    expect(io.click).toHaveBeenCalledWith({
+      controller_id: "device",
+      virtual_display_id: "11529215049185310730",
+      x: 100,
+      y: 200,
+      width: 1280,
+      height: 720,
+    });
+
+    // 切回默认屏幕时，旧虚拟屏帧应被清空且不能再向新目标发送点击
+    io.screenshot.mockImplementation(() => new Promise(() => {}));
+    await act(async () => {
+      useMFWStore.getState().setAdbVirtualDisplayId(null);
+      await Promise.resolve();
+    });
+    expect(useRecorderStore.getState().liveFrame).toBeUndefined();
+    await act(async () => {
+      await result.current.click(liveFrame!, new Image(), 100, 200);
+    });
+    expect(io.click).toHaveBeenCalledTimes(1);
+
+    const step = newStep();
+    step.frame = liveFrame;
+    const executeReq = makeRunRequest(step, "execute", "device", "");
+    expect(executeReq.virtual_display_id).toBe("11529215049185310730");
+    expect(executeReq.screenshot_resolution).toEqual({
+      target_short_side: 1080,
+    });
+    const previewReq = makeRunRequest(step, "preview", "device", "");
+    expect(previewReq.virtual_display_id).toBeUndefined();
+    expect(previewReq.screenshot_resolution).toBeUndefined();
+    hook.unmount();
+  } finally {
+    useConfigStore.getState().setConfig("screenshotResolutionMode", prevMode);
+    useConfigStore.getState().setConfig("screenshotResolutionValue", prevValue);
     vi.useRealTimers();
   }
 });
