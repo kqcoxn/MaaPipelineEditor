@@ -34,6 +34,7 @@ type Runtime struct {
 
 	adapter        *mfw.MaaFWAdapter
 	virtualDisplay *mfw.VirtualDisplayController
+	sandboxCleanup func()
 	taskJob        *maa.TaskJob
 	stopJob       *maa.TaskJob
 	contextSinkID int64
@@ -75,10 +76,15 @@ func New(
 
 	adapter := mfw.NewMaaFWAdapter()
 	var virtualDisplay *mfw.VirtualDisplayController
+	var ownedSandboxCleanup func()
 	cleanup := func() {
 		adapter.Destroy()
 		if virtualDisplay != nil {
 			_ = mfw.DestroyController(virtualDisplay.Controller)
+		}
+		if ownedSandboxCleanup != nil {
+			ownedSandboxCleanup()
+			ownedSandboxCleanup = nil
 		}
 	}
 
@@ -129,18 +135,37 @@ func New(
 	}
 	adapter.SetController(activeController, controllerInfo.Type, controllerInfo.UUID)
 
+	baseResolutions, err := mfw.ResolveResourceBundlePaths(resourcePaths)
+	if err != nil {
+		cleanup()
+		return nil, fmt.Errorf("解析资源路径失败: %w", err)
+	}
+	stagePlan, err := planSandboxBundleStage(root, req, baseResolutions)
+	if err != nil {
+		cleanup()
+		return nil, err
+	}
+
 	// 判断是否有启用的 agent，决定 Resource 的来源
 	enabledAgents := filterEnabledAgents(req.Profile.Agents)
 	usePoolResource := len(enabledAgents) > 0 && agentPool != nil
+	var preparedAgents []protocol.AgentProfile
 
 	if usePoolResource {
-		// 通过 Pool 确保 agent 已绑定 Resource。
+		preparedAgents = prepareEnabledAgents(enabledAgents)
+		if len(preparedAgents) == 0 {
+			cleanup()
+			return nil, fmt.Errorf("没有可用的已启用 agent 配置")
+		}
+		// 先同步（必要时直接按目标沙盒/磁盘状态一次性创建）共享 Resource，
+		// 避免首次 sandbox 运行时 EnsureBound 先加载磁盘再立即 Clear 重载的双重开销。
+		if err := agentPool.SyncResource(baseResolutions, stagePlan.StateKey(), stagePlan.Materialize); err != nil {
+			cleanup()
+			return nil, fmt.Errorf("同步共享资源失败: %w", err)
+		}
+		// 通过 Pool 确保 agent 已绑定该共享 Resource。
 		// Pool 拥有 Resource 生命周期，agent 连接不会因 Runtime 销毁而断开。
-		for _, agent := range enabledAgents {
-			prepared, prepErr := normalizeAgentProfile(agent)
-			if prepErr != nil {
-				continue
-			}
+		for _, prepared := range preparedAgents {
 			if _, ensureErr := agentPool.EnsureBound(prepared, resourcePaths); ensureErr != nil {
 				if requiredAgent(prepared) {
 					cleanup()
@@ -150,11 +175,7 @@ func New(
 		}
 		// 获取 Pool 的 Resource 供 Tasker 使用（与 agent 共享同一个 Resource）
 		var poolResource *maa.Resource
-		for _, agent := range enabledAgents {
-			prepared, prepErr := normalizeAgentProfile(agent)
-			if prepErr != nil {
-				continue
-			}
+		for _, prepared := range preparedAgents {
 			if r := agentPool.GetResource(prepared); r != nil {
 				poolResource = r
 				break
@@ -167,11 +188,7 @@ func New(
 		adapter.SetBorrowedResource(poolResource)
 
 		// Connect agent（必须在 InitTasker 之前，确保 handlers 已注册到 Resource）
-		for _, agent := range enabledAgents {
-			prepared, prepErr := normalizeAgentProfile(agent)
-			if prepErr != nil {
-				continue
-			}
+		for _, prepared := range preparedAgents {
 			client, _ := agentPool.Acquire(prepared)
 			if client == nil {
 				continue
@@ -190,29 +207,32 @@ func New(
 		}
 	} else {
 		// 无 agent 时，adapter 自己创建并拥有 Resource
+		effectiveResolutions, stageCleanup, stageErr := stagePlan.Materialize()
+		if stageErr != nil {
+			cleanup()
+			return nil, stageErr
+		}
+		ownedSandboxCleanup = stageCleanup
+
 		emitResourceLoadDiagnostics(sessionID, runID, emit, "starting", resourcePaths, nil)
-		if err := adapter.LoadResourcesWithProgress(resourcePaths, func(index int, total int, resolution mfw.ResourceBundleResolution, status string, err error) {
-			emitResourceLoadDiagnostic(sessionID, runID, emit, index, total, resolution, status, err)
+		if err := adapter.LoadResolvedResourcesWithProgress(effectiveResolutions, func(index int, total int, resolution mfw.ResourceBundleResolution, status string, err error) {
+			diagResolution := resolution
+			if index >= 0 && index < len(baseResolutions) {
+				diagResolution = baseResolutions[index]
+			}
+			emitResourceLoadDiagnostic(sessionID, runID, emit, index, total, diagResolution, status, err)
 		}); err != nil {
 			cleanup()
 			return nil, fmt.Errorf("加载资源失败: %w", err)
 		}
 	}
 
-	overrideBundle, err := buildPipelineOverrideBundle(root, req)
+	override, overrideBundle, err := resolveRuntimeOverride(root, req, entry, stagePlan)
 	if err != nil {
 		cleanup()
 		return nil, err
 	}
-	override := overrideBundle.Merged
 	emitPipelineOverrideDiagnostics(sessionID, runID, emit, entry, overrideBundle)
-	if isDirectMode(req.Mode) {
-		if err := adapter.OverridePipeline(override); err != nil {
-			cleanup()
-			return nil, fmt.Errorf("应用 pipeline override 失败: %w", err)
-		}
-	}
-
 	if err := adapter.InitTasker(); err != nil {
 		cleanup()
 		if virtualDisplay != nil {
@@ -245,6 +265,7 @@ func New(
 		resourcePaths:  resourcePaths,
 		adapter:        adapter,
 		virtualDisplay: virtualDisplay,
+		sandboxCleanup: ownedSandboxCleanup,
 		contextSinkID:  contextSinkID,
 		taskerSinkID:  taskerSinkID,
 		agentPool:     agentPool,
@@ -253,11 +274,7 @@ func New(
 
 	if usePoolResource {
 		// agent 已在 InitTasker 之前连接，记录到 Runtime
-		for _, agent := range enabledAgents {
-			prepared, prepErr := normalizeAgentProfile(agent)
-			if prepErr != nil {
-				continue
-			}
+		for _, prepared := range preparedAgents {
 			client, _ := agentPool.Acquire(prepared)
 			if client != nil && client.Connected() && client.Alive() {
 				r.agentClients = append(r.agentClients, client)
@@ -316,6 +333,50 @@ type pipelineOverrideBundle struct {
 	Base            map[string]interface{}
 	RequestOverride map[string]interface{}
 	Merged          map[string]interface{}
+}
+
+func resolveRuntimeOverride(
+	root string,
+	req protocol.RunRequest,
+	entry string,
+	stagePlan *sandboxStagePlan,
+) (map[string]interface{}, pipelineOverrideBundle, error) {
+	if stagePlan == nil || !stagePlan.Staged {
+		bundle, err := buildPipelineOverrideBundle(root, req)
+		if err != nil {
+			return nil, pipelineOverrideBundle{}, err
+		}
+		return bundle.Merged, bundle, nil
+	}
+
+	// 目标文件已通过沙盒临时资源包完整替换并加载，运行时只需叠加请求级临时覆写，
+	// 避免整文件深拷贝、破坏 default_pipeline.json 继承或触发增量合并残留。
+	requestMerged, err := mergeRequestOverrides(map[string]interface{}{}, req.Overrides)
+	if err != nil {
+		return nil, pipelineOverrideBundle{}, err
+	}
+	entryRequestOverride, err := collectEntryRequestOverride(entry, req.Overrides)
+	if err != nil {
+		return nil, pipelineOverrideBundle{}, err
+	}
+
+	diagMerged := map[string]interface{}{}
+	if baseEntry, ok := stagePlan.TargetPipeline[entry].(map[string]interface{}); ok && baseEntry != nil {
+		if entryRequestOverride != nil {
+			diagMerged[entry] = deepMergeOverrideMap(baseEntry, entryRequestOverride)
+		} else {
+			diagMerged[entry] = baseEntry
+		}
+	} else if entryRequestOverride != nil {
+		diagMerged[entry] = entryRequestOverride
+	}
+
+	return requestMerged, pipelineOverrideBundle{
+		Entry:           entry,
+		Base:            stagePlan.TargetPipeline,
+		RequestOverride: entryRequestOverride,
+		Merged:          diagMerged,
+	}, nil
 }
 
 func buildPipelineOverrideBundle(root string, req protocol.RunRequest) (pipelineOverrideBundle, error) {
@@ -562,7 +623,15 @@ func (r *Runtime) startTask(override map[string]interface{}) error {
 	if !r.entryExists(override) {
 		return fmt.Errorf("入口节点不存在: %s", r.entry)
 	}
-	job, err := r.adapter.PostTask(r.entry, override)
+	var (
+		job *maa.TaskJob
+		err error
+	)
+	if len(override) > 0 {
+		job, err = r.adapter.PostTask(r.entry, override)
+	} else {
+		job, err = r.adapter.PostTask(r.entry)
+	}
 	if err != nil {
 		return err
 	}
@@ -769,12 +838,10 @@ func normalizeResourcePaths(paths []string) []string {
 	return runutil.NonEmptyResourcePaths(paths)
 }
 
-func isDirectMode(mode protocol.RunMode) bool {
-	return mode == protocol.RunModeRecognitionOnly ||
-		mode == protocol.RunModeActionOnly
-}
-
 func cloneOverride(override map[string]interface{}) (map[string]interface{}, error) {
+	if override == nil {
+		return map[string]interface{}{}, nil
+	}
 	data, err := json.Marshal(override)
 	if err != nil {
 		return nil, fmt.Errorf("序列化 pipeline override 失败: %w", err)
@@ -782,6 +849,9 @@ func cloneOverride(override map[string]interface{}) (map[string]interface{}, err
 	var cloned map[string]interface{}
 	if err := json.Unmarshal(data, &cloned); err != nil {
 		return nil, fmt.Errorf("复制 pipeline override 失败: %w", err)
+	}
+	if cloned == nil {
+		return map[string]interface{}{}, nil
 	}
 	return cloned, nil
 }
@@ -971,6 +1041,18 @@ func filterEnabledAgents(agents []protocol.AgentProfile) []protocol.AgentProfile
 		}
 	}
 	return enabled
+}
+
+func prepareEnabledAgents(agents []protocol.AgentProfile) []protocol.AgentProfile {
+	prepared := make([]protocol.AgentProfile, 0, len(agents))
+	for _, agent := range agents {
+		normalized, err := normalizeAgentProfile(agent)
+		if err != nil {
+			continue
+		}
+		prepared = append(prepared, normalized)
+	}
+	return prepared
 }
 
 func emitResourceLoadDiagnostics(sessionID string, runID string, emit events.EmitFunc, status string, paths []string, err error) {

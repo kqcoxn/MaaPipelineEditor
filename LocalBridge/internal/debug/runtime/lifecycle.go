@@ -93,6 +93,10 @@ func (r *Runtime) Destroy() {
 		_ = mfw.DestroyController(r.virtualDisplay.Controller)
 		r.virtualDisplay = nil
 	}
+	if r.sandboxCleanup != nil {
+		r.sandboxCleanup()
+		r.sandboxCleanup = nil
+	}
 	r.taskJob = nil
 	r.stopJob = nil
 	restoreDefaultObservationPolicy()
