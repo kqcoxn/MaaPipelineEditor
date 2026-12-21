@@ -62,10 +62,10 @@ export function normalizeAIContextCompactionThreshold(value: number): number {
 /**固有配置 */
 export const globalConfig = {
   dev: true,
-  version: `2.2.1`,
+  version: `2.2.2`,
   betaIteration: 1,
-  mfwVersion: "6.1.0-beta.2",
-  protocolVersion: "2.2.0",
+  mfwVersion: "6.1.0-rc.1",
+  protocolVersion: "2.2.2",
 };
 
 if (globalConfig.dev) {

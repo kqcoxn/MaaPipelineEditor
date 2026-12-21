@@ -35,6 +35,7 @@ import {
   GamepadForm,
   LinuxForm,
   MacOSForm,
+  BrowserForm,
   HarmonyOSForm,
   IPCForm,
   CustomForm,
@@ -101,6 +102,7 @@ const ConnectionPanelContent = memo(
       macosInput,
       linuxOptions,
       linuxUseWin32VkCode,
+      browser,
       harmonyos,
       ipc,
       customController,
@@ -126,6 +128,7 @@ const ConnectionPanelContent = memo(
       setMacosInput,
       setLinuxOptions,
       setLinuxUseWin32VkCode,
+      setBrowser,
       setHarmonyOS,
       setIPC,
       setCustomController,
@@ -152,17 +155,27 @@ const ConnectionPanelContent = memo(
         mfwProtocol.refreshLinuxSockets();
       } else if (activeTab === "macos") {
         mfwProtocol.refreshWin32Windows();
+      } else if (activeTab === "harmonyos") {
+        mfwProtocol.refreshHarmonyOSDevices(harmonyos.hdc_path);
+      } else if (activeTab === "browser" && browser.mode !== "Launch") {
+        mfwProtocol.refreshBrowserPages(browser);
       }
       setTimeout(() => setIsRefreshing(false), 1000);
-    }, [activeTab, ios.connection, ios.config]);
+    }, [activeTab, browser, harmonyos.hdc_path, ios.connection, ios.config]);
 
     // 第一次打开时自动刷新设备列表，即使当前已有控制器连接
     useEffect(() => {
       if (open && !visitedTabs.has(activeTab)) {
         setVisitedTabs((prev) => new Set(prev).add(activeTab));
+        if (
+          activeTab === "browser" &&
+          (browser.mode === "Launch" || (browser.mode === "Endpoint" && !browser.endpoint?.trim()))
+        ) {
+          return;
+        }
         handleRefresh();
       }
-    }, [activeTab, connectionStatus, handleRefresh, open, visitedTabs]);
+    }, [activeTab, browser.endpoint, browser.mode, connectionStatus, handleRefresh, open, visitedTabs]);
 
     const request = buildConnectionRequest(form);
     const appliedRequest = appliedConnection
@@ -244,7 +257,9 @@ const ConnectionPanelContent = memo(
       activeTab === "win32" ||
       activeTab === "macos" ||
       activeTab === "linux" ||
-      activeTab === "ios";
+      activeTab === "ios" ||
+      activeTab === "harmonyos" ||
+      (activeTab === "browser" && browser.mode !== "Launch");
     const connectedDeviceName =
       (deviceInfo as any)?.name ||
       (deviceInfo as any)?.window_name ||
@@ -453,6 +468,8 @@ const ConnectionPanelContent = memo(
                     platform="macos"
                   />
                 </>
+              ) : activeTab === "browser" ? (
+                <BrowserForm value={browser} onChange={setBrowser} />
               ) : activeTab === "harmonyos" ? (
                 <HarmonyOSForm value={harmonyos} onChange={setHarmonyOS} />
               ) : activeTab === "ipc" ? (

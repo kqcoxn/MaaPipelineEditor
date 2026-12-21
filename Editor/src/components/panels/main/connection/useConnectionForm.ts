@@ -72,6 +72,7 @@ export function useConnectionForm(availableTabs: ControllerTab[], applied: Contr
     setMacosInput: (value: ConnectionForm["macosInput"]) => update("macosInput", value),
     setLinuxOptions: (value: ConnectionForm["linuxOptions"]) => update("linuxOptions", value),
     setLinuxUseWin32VkCode: (value: ConnectionForm["linuxUseWin32VkCode"]) => update("linuxUseWin32VkCode", value),
+    setBrowser: (value: ConnectionForm["browser"]) => update("browser", value),
     setHarmonyOS: (value: ConnectionForm["harmonyos"]) => update("harmonyos", value),
     setIPC: (value: ConnectionForm["ipc"]) => update("ipc", value),
     setCustomController: (value: ConnectionForm["customController"]) => update("customController", value),

@@ -15,6 +15,7 @@ export type ControllerConnectionRequest =
   | { type: "gamepad" } & PersistedControllerConnection<Parameters<MFWProtocol["createGamepadController"]>[0]>
   | { type: "linux" } & PersistedControllerConnection<Parameters<MFWProtocol["createLinuxController"]>[0]>
   | { type: "macos" } & PersistedControllerConnection<Parameters<MFWProtocol["createMacosController"]>[0]>
+  | { type: "browser" } & PersistedControllerConnection<Parameters<MFWProtocol["createBrowserController"]>[0]>
   | { type: "harmonyos" } & PersistedControllerConnection<Parameters<MFWProtocol["createHarmonyOSController"]>[0]>
   | { type: "ipc" } & PersistedControllerConnection<Parameters<MFWProtocol["createIPCController"]>[0]>
   | { type: "custom" } & PersistedControllerConnection<Parameters<MFWProtocol["createCustomController"]>[0]>;

@@ -87,6 +87,7 @@ export const objectHelp: Record<string, Record<string, PiFieldHelp>> = {
     gamepad: hint('可选。仅 Windows，需 ViGEm Bus Driver。gamepad_type 默认为 Xbox360，也可用 DualShock4 / DS4；可用窗口正则指定截图目标。', '{ "gamepad_type": "Xbox360" }'),
     macos: hint('仅 macOS。title_regex 匹配窗口标题，screencap（ScreenCaptureKit）和 input（GlobalEvent / PostToPid / Gesture）指定截图与输入方式；省略使用默认方式。', '{ "title_regex": "游戏标题" }'),
     linux: hint('仅 Linux。可配置 screencap（Wlr / ExtImage / PipeWire）、input、wlr_socket_path、use_win32_vk_code；PipeWire 截图可用 pipewire_source 选择 Gamescope 或 Portal。'),
+    browser: hint('Browser 控制器通过 CDP 控制单个网页，支持 Windows / macOS / Linux。input 可选 Mouse（默认）或 Touch；connection 可选 Attach（连接本机 Chrome，可配 url_regex / title_regex）、Endpoint（连接指定 CDP 地址）或 Launch（启动独立浏览器，必填 url，可选 headless 与成对的 width / height）。', '{\n  "connection": "Attach",\n  "input": "Mouse",\n  "url_regex": "^https://example\\\\.com"\n}'),
     platforms: hint('可选，仅用于 Custom 控制器。声明该动态库支持的宿主平台（windows / macos / linux / android），客户端按此过滤；省略时不按平台过滤。'),
     custom: hint('当 type 为 Custom 时必填。library 为相对于入口 interface.json 目录的原生控制器动态库路径，config 为传给动态库的 JSON 初始化参数对象。', '{\n  "library": "controllers/device.dll",\n  "config": {}\n}'),
   },

@@ -130,6 +130,27 @@ export const nextPreview: ForecastSection = {
 
 export const updateLogs: UpdateLogItem[] = [
   {
+    version: "2.2.2",
+    date: "2026-12-21",
+    type: "feature",
+    maafwVersion: "6.1.0-rc.1",
+    updates: {
+      features: [
+        "📱 FlowScope 调试与 MPE Recorder 完整接入 ADB Android 虚拟显示器，支持在调试与录制中选定虚拟屏执行截图与操作",
+        "🌐 新增 Browser 浏览器控制器支持（Attach / Endpoint / Launch 三种 CDP 连接模式、页面枚举与 Mouse/Touch 输入）",
+        "🔍 HarmonyOS（HDC）控制器支持自动扫描发现在线设备",
+      ],
+      fixes: [
+        "修复 sandbox 调试模式下命中资源包文件时残留旧版节点或已删除字段的问题，并完善共享资源指纹同步与软链/Windows 路径回退",
+        "修复悬浮胶囊焦点残留导致无法自动收起的问题",
+      ],
+      maafw: [
+        "适配 MaaFramework v6.1.0-rc.1，Go Binding 升级至 v4.2.0",
+        "ProjectInterface V2 协议与可视化编辑器新增 Browser 控制器配置支持，补全触点与压力字段的 Browser 行为说明",
+      ],
+    },
+  },
+  {
     version: "2.2.1",
     date: "2026-12-17",
     type: "fix",

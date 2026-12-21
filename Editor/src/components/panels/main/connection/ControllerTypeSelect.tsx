@@ -1,6 +1,6 @@
 import { useId, type CSSProperties, type ReactNode } from "react";
 import { theme } from "antd";
-import { ApiOutlined, AppleOutlined, DesktopOutlined, MobileOutlined, RocketOutlined, ToolOutlined } from "@ant-design/icons";
+import { ApiOutlined, AppleOutlined, DesktopOutlined, GlobalOutlined, MobileOutlined, RocketOutlined, ToolOutlined } from "@ant-design/icons";
 import type { ControllerTab } from "./connectionForm";
 import styles from "./ControllerTypeSelect.module.less";
 
@@ -12,6 +12,7 @@ const controllerLabels: Record<ControllerTab, { label: string; icon: ReactNode }
   macos: { label: "macOS 原生", icon: <AppleOutlined /> },
   playcover: { label: "PlayCover", icon: <AppleOutlined /> },
   linux: { label: "Linux", icon: <DesktopOutlined /> },
+  browser: { label: "Browser", icon: <GlobalOutlined /> },
   harmonyos: { label: "HarmonyOS", icon: <MobileOutlined /> },
   ipc: { label: "IPC", icon: <ApiOutlined /> },
   custom: { label: "Custom 库", icon: <ToolOutlined /> },

@@ -50,6 +50,7 @@ func DefaultCapabilityManifest() protocol.CapabilityManifest {
 				"ios",
 				"adb",
 				"win32",
+				"browser",
 				"harmonyos",
 				"ipc",
 				"custom",

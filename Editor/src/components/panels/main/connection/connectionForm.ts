@@ -4,10 +4,13 @@ import { defaultLinuxOptions, type LinuxControllerOptions } from "@/services/pro
 import { MACOS_DEFAULT_METHODS } from "./utils";
 import { iosConfigError, type IOSControllerOptions } from "@/services/protocols/iosController";
 import {
+  browserViewportError,
+  defaultBrowserOptions,
   defaultCustomOptions,
   defaultHarmonyOSOptions,
   defaultIPCOptions,
   jsonObjectConfigError,
+  type BrowserControllerOptions,
   type CustomControllerOptions,
   type HarmonyOSControllerOptions,
   type IPCControllerOptions,
@@ -47,6 +50,7 @@ export interface ConnectionForm {
   macosInput: string;
   linuxOptions: LinuxControllerOptions;
   linuxUseWin32VkCode: boolean;
+  browser: BrowserControllerOptions;
   harmonyos: HarmonyOSControllerOptions;
   ipc: IPCControllerOptions;
   customController: CustomControllerOptions;
@@ -63,7 +67,7 @@ export function defaultConnectionForm(activeTab: ControllerTab): ConnectionForm 
     playCoverAddress: "", playCoverUUID: "", playCoverName: "", gamepadType: "Xbox360",
     gamepadHwnd: "", gamepadScreencap: "", macosScreencap: MACOS_DEFAULT_METHODS.screencap[0],
     macosInput: MACOS_DEFAULT_METHODS.input[0], linuxOptions: defaultLinuxOptions,
-    linuxUseWin32VkCode: true, harmonyos: defaultHarmonyOSOptions, ipc: defaultIPCOptions, customController: defaultCustomOptions,
+    linuxUseWin32VkCode: true, browser: defaultBrowserOptions, harmonyos: defaultHarmonyOSOptions, ipc: defaultIPCOptions, customController: defaultCustomOptions,
     customScreencap: undefined, customInput: undefined, customKeyboard: "SendMessage",
   };
 }
@@ -103,6 +107,7 @@ export function restoreConnectionForm(form: ConnectionForm, request: ControllerC
     case "playcover": return { ...next, playCoverAddress: request.params.address, playCoverUUID: request.params.uuid, playCoverName: request.params.name || "PlayCover Device" };
     case "gamepad": return { ...next, gamepadType: request.params.gamepad_type, gamepadHwnd: request.params.hwnd || "", gamepadScreencap: request.params.screencap_method || "" };
     case "linux": return { ...next, linuxOptions: request.params, linuxSocketPath: request.params.weston_socket_path || request.params.socket_path, selectedLinuxSocket: null, linuxUseWin32VkCode: request.params.use_win32_vk_code };
+    case "browser": return { ...next, browser: { ...defaultBrowserOptions, ...request.params } };
     case "harmonyos": return { ...next, harmonyos: { ...request.params } };
     case "ipc": return { ...next, ipc: { ...request.params } };
     case "custom": return { ...next, customController: { ...request.params } };
@@ -161,6 +166,60 @@ export function buildConnectionRequest(f: ConnectionForm): ControllerConnectionR
       if (p.screencap_method === "PipeWire" && !p.pw_node_id) return null;
       if (p.input_method === "Libei" && !p.eis_socket_path?.trim()) return null;
       return { type: "linux", params: p };
+    }
+    case "browser": {
+      const b = f.browser;
+      const fields = [b.target_id, b.user_data_dir, b.endpoint, b.url, b.executable, b.name];
+      if (fields.some((v) => typeof v === "string" && v.includes("\0"))) return null;
+      const input_method = b.input_method || "Mouse";
+      const target_id = b.target_id?.trim() || "";
+      const user_data_dir = b.user_data_dir?.trim() || "";
+      const endpoint = b.endpoint?.trim() || "";
+      const url = b.url?.trim() || "";
+      const executable = b.executable?.trim() || "";
+      const name = b.name?.trim() || "";
+
+      if (b.mode === "Attach") {
+        if (!target_id) return null;
+        return {
+          type: "browser",
+          params: {
+            mode: "Attach",
+            target_id,
+            input_method,
+            ...(user_data_dir ? { user_data_dir } : {}),
+            ...(name ? { name } : {}),
+          },
+        };
+      }
+      if (b.mode === "Endpoint") {
+        if (!endpoint || !target_id) return null;
+        return {
+          type: "browser",
+          params: {
+            mode: "Endpoint",
+            endpoint,
+            target_id,
+            input_method,
+            ...(name ? { name } : {}),
+          },
+        };
+      }
+      if (!url) return null;
+      if (browserViewportError(b.width, b.height)) return null;
+      return {
+        type: "browser",
+        params: {
+          mode: "Launch",
+          url,
+          input_method,
+          ...(b.headless ? { headless: true } : {}),
+          ...(b.width && b.height ? { width: b.width, height: b.height } : {}),
+          ...(user_data_dir ? { user_data_dir } : {}),
+          ...(executable ? { executable } : {}),
+          ...(name ? { name } : {}),
+        },
+      };
     }
     case "harmonyos": {
       if (f.harmonyos.hdc_path.includes("\0") || f.harmonyos.serial.includes("\0")) return null;

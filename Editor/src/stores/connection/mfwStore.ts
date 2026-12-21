@@ -23,6 +23,7 @@ export type DeviceType =
   | "gamepad"
   | "linux"
   | "macos"
+  | "browser"
   | "harmonyos"
   | "ipc"
   | "custom"
@@ -113,6 +114,23 @@ export interface HarmonyOSDevice {
   hdc_path: string;
   serial: string;
   name: string;
+  screencap_methods?: string[];
+  input_methods?: string[];
+  config?: string;
+}
+
+export interface BrowserPage {
+  target_id: string;
+  title: string;
+  url: string;
+}
+
+export interface BrowserDevice {
+  mode: "Attach" | "Launch" | "Endpoint";
+  target_id?: string;
+  endpoint?: string;
+  url?: string;
+  name: string;
 }
 
 export interface IPCDevice {
@@ -136,6 +154,7 @@ export type DeviceInfo =
   | Partial<GamepadDevice>
   | Partial<LinuxCompositor>
   | Partial<MacOSDevice>
+  | Partial<BrowserDevice>
   | Partial<HarmonyOSDevice>
   | Partial<IPCDevice>
   | Partial<CustomControllerDevice>
@@ -157,6 +176,12 @@ interface MFWState {
   iosDiscoveryPending: boolean;
   iosDiscoveryError: string | null;
   iosDiscoveryWarnings: unknown[];
+  harmonyosDevices: HarmonyOSDevice[];
+  harmonyosDiscoveryPending: boolean;
+  harmonyosDiscoveryError: string | null;
+  browserPages: BrowserPage[];
+  browserDiscoveryPending: boolean;
+  browserDiscoveryError: string | null;
   adbDevices: AdbDevice[];
   win32Windows: Win32Window[];
   linuxCompositors: LinuxCompositor[];
@@ -215,6 +240,12 @@ export const useMFWStore = create<MFWState>()((set) => ({
   iosDiscoveryPending: false,
   iosDiscoveryError: null,
   iosDiscoveryWarnings: [],
+  harmonyosDevices: [],
+  harmonyosDiscoveryPending: false,
+  harmonyosDiscoveryError: null,
+  browserPages: [],
+  browserDiscoveryPending: false,
+  browserDiscoveryError: null,
   adbDevices: [],
   win32Windows: [],
   linuxCompositors: [],

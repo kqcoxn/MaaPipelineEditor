@@ -1,5 +1,6 @@
 import { memo } from "react";
 import { Alert, Input, Select, Space, Typography } from "antd";
+import { useMFWStore } from "@/stores/connection/mfwStore";
 import {
   HARMONYOS_DEFAULT_INPUT_METHODS,
   HARMONYOS_DEFAULT_SCREENCAP_METHODS,
@@ -19,6 +20,9 @@ export const HarmonyOSForm = memo(
     value: HarmonyOSControllerOptions;
     onChange: (next: HarmonyOSControllerOptions) => void;
   }) => {
+    const devices = useMFWStore((s) => s.harmonyosDevices);
+    const pending = useMFWStore((s) => s.harmonyosDiscoveryPending);
+    const discoveryError = useMFWStore((s) => s.harmonyosDiscoveryError);
     const configError = jsonObjectConfigError(value.config);
     return (
       <Space orientation="vertical" style={{ width: "100%" }} size={12}>
@@ -26,8 +30,59 @@ export const HarmonyOSForm = memo(
           type="info"
           showIcon
           title="HarmonyOS 控制器（HDC）"
-          description="通过本机 HDC CLI 连接鸿蒙设备。当前优先使用 snapshot_display，失败时回退到 screenCap；暂不支持多指手势与独立触点/按键按下抬起，长按会退化为点击。"
+          description="通过本机 HDC CLI 连接鸿蒙设备，支持点击下方刷新自动扫描在线设备。当前优先使用 snapshot_display，失败时回退到 screenCap；暂不支持多指手势与独立触点/按键按下抬起，长按会退化为点击。"
         />
+        {discoveryError && (
+          <Alert type="error" showIcon title="HarmonyOS 设备发现失败" description={discoveryError} />
+        )}
+        <div>
+          <Text type="secondary" style={{ fontSize: 12, display: "block", marginBottom: 4 }}>
+            已发现设备
+          </Text>
+          <Select
+            aria-label="已发现 HarmonyOS 设备"
+            style={{ width: "100%" }}
+            loading={pending}
+            allowClear
+            value={devices.some((d) => d.serial === value.serial) ? value.serial : undefined}
+            placeholder={
+              pending
+                ? "正在扫描 HDC 设备…"
+                : devices.length > 0
+                  ? "选择已发现的 HarmonyOS 设备"
+                  : "点击下方刷新扫描，或在下方手动填写序列号"
+            }
+            options={devices.map((device) => ({
+              value: device.serial,
+              label:
+                device.name && device.name !== device.serial
+                  ? `${device.name} (${device.serial})`
+                  : device.serial,
+            }))}
+            onChange={(serial) => {
+              const matched = devices.find((d) => d.serial === serial);
+              if (!matched) {
+                onChange({ ...value, serial: "", name: "" });
+                return;
+              }
+              onChange({
+                ...value,
+                hdc_path: matched.hdc_path || value.hdc_path,
+                serial: matched.serial,
+                screencap_methods:
+                  matched.screencap_methods?.length
+                    ? matched.screencap_methods
+                    : value.screencap_methods,
+                input_methods:
+                  matched.input_methods?.length
+                    ? matched.input_methods
+                    : value.input_methods,
+                config: matched.config || value.config,
+                name: matched.name || matched.serial,
+              });
+            }}
+          />
+        </div>
         <div>
           <Text type="secondary" style={{ fontSize: 12, display: "block", marginBottom: 4 }}>
             HDC 可执行文件路径

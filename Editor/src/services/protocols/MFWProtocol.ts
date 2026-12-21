@@ -4,6 +4,7 @@ import { message } from "@/utils/ui/antdAppApi";
 import { BaseProtocol } from "./BaseProtocol";
 import type { LinuxControllerOptions } from "./linuxController";
 import type {
+  BrowserControllerOptions,
   CustomControllerOptions,
   HarmonyOSControllerOptions,
   IPCControllerOptions,
@@ -19,6 +20,10 @@ import {
   type GamepadDevice,
   type LinuxCompositor,
   type MacOSDevice,
+  type BrowserDevice,
+  type HarmonyOSDevice,
+  type IPCDevice,
+  type CustomControllerDevice,
   type DeviceInfo,
 } from "@/stores/connection/mfwStore";
 import {
@@ -40,7 +45,11 @@ type ControllerConnectionDevice =
   | PlayCoverDevice
   | GamepadDevice
   | LinuxCompositor
-  | MacOSDevice;
+  | MacOSDevice
+  | BrowserDevice
+  | HarmonyOSDevice
+  | IPCDevice
+  | CustomControllerDevice;
 
 const LAST_CONTROLLER_STORAGE_KEY = "mpe_last_controller";
 
@@ -96,7 +105,7 @@ export class MFWProtocol extends BaseProtocol {
   private executeActionCallbacks: Array<(data: any) => void> = [];
   // 记录最后一次连接请求的设备信息
   private lastConnectionDevice: {
-    type: "ios" | "adb" | "win32" | "playcover" | "gamepad" | "linux" | "macos";
+    type: ControllerConnectionRequest["type"];
     deviceInfo: Exclude<DeviceInfo, null>;
   } | null = null;
   private lastConnectionRequest: ControllerConnectionRequest | null = null;
@@ -118,7 +127,11 @@ export class MFWProtocol extends BaseProtocol {
     this.statusUnsubscribe?.();
     this.statusUnsubscribe = this.wsClient.onStatus((connected) => {
       if (!connected) {
-        useMFWStore.setState({ iosDiscoveryPending: false });
+        useMFWStore.setState({
+          iosDiscoveryPending: false,
+          harmonyosDiscoveryPending: false,
+          browserDiscoveryPending: false,
+        });
         this.disconnection.cancel("LocalBridge 连接已断开");
         this.screencapRequests.rejectAll("LocalBridge 连接已断开");
         this.virtualDisplayRequests.rejectAll("LocalBridge 连接已断开");
@@ -135,6 +148,26 @@ export class MFWProtocol extends BaseProtocol {
         iosDiscoveryPending: false,
         iosDiscoveryError: data.success ? null : data.error || "iOS 设备发现失败",
         iosDiscoveryWarnings: Array.isArray(data.warnings) ? data.warnings : [],
+      });
+    });
+
+    this.wsClient.registerRoute("/lte/mfw/harmonyos_devices", (data) => {
+      useMFWStore.setState({
+        harmonyosDevices: Array.isArray(data.devices) ? data.devices : [],
+        harmonyosDiscoveryPending: false,
+        harmonyosDiscoveryError: data.success
+          ? null
+          : data.error || "HarmonyOS 设备发现失败",
+      });
+    });
+
+    this.wsClient.registerRoute("/lte/mfw/browser_pages", (data) => {
+      useMFWStore.setState({
+        browserPages: Array.isArray(data.pages) ? data.pages : [],
+        browserDiscoveryPending: false,
+        browserDiscoveryError: data.success
+          ? null
+          : data.error || "枚举浏览器页面失败",
       });
     });
 
@@ -214,7 +247,11 @@ export class MFWProtocol extends BaseProtocol {
   }
 
   override unregister(): void {
-    useMFWStore.setState({ iosDiscoveryPending: false });
+    useMFWStore.setState({
+      iosDiscoveryPending: false,
+      harmonyosDiscoveryPending: false,
+      browserDiscoveryPending: false,
+    });
     this.disconnection.cancel("MaaFramework 协议已注销");
     this.statusUnsubscribe?.();
     this.statusUnsubscribe = null;
@@ -844,10 +881,77 @@ export class MFWProtocol extends BaseProtocol {
       case "gamepad": return this.createGamepadController(request.params);
       case "linux": return this.createLinuxController(request.params);
       case "macos": return this.createMacosController(request.params);
+      case "browser": return this.createBrowserController(request.params);
       case "harmonyos": return this.createHarmonyOSController(request.params);
       case "ipc": return this.createIPCController(request.params);
       case "custom": return this.createCustomController(request.params);
     }
+  }
+
+  public refreshHarmonyOSDevices(hdcPath = ""): boolean {
+    if (useMFWStore.getState().harmonyosDiscoveryPending) return false;
+    useMFWStore.setState({
+      harmonyosDiscoveryPending: true,
+      harmonyosDiscoveryError: null,
+    });
+    const payload = hdcPath.trim() ? { hdc_path: hdcPath.trim() } : {};
+    const sent =
+      this.wsClient?.send("/etl/mfw/refresh_harmonyos_devices", payload) ?? false;
+    if (!sent) {
+      useMFWStore.setState({
+        harmonyosDiscoveryPending: false,
+        harmonyosDiscoveryError: "无法发送 HarmonyOS 设备发现请求",
+      });
+    }
+    return sent;
+  }
+
+  public refreshBrowserPages(params: Pick<BrowserControllerOptions, "mode" | "user_data_dir" | "endpoint">): boolean {
+    if (params.mode === "Launch") return false;
+    if (useMFWStore.getState().browserDiscoveryPending) return false;
+    useMFWStore.setState({
+      browserDiscoveryPending: true,
+      browserDiscoveryError: null,
+    });
+    const payload = {
+      mode: params.mode,
+      ...(params.user_data_dir?.trim() ? { user_data_dir: params.user_data_dir.trim() } : {}),
+      ...(params.endpoint?.trim() ? { endpoint: params.endpoint.trim() } : {}),
+    };
+    const sent =
+      this.wsClient?.send("/etl/mfw/refresh_browser_pages", payload) ?? false;
+    if (!sent) {
+      useMFWStore.setState({
+        browserDiscoveryPending: false,
+        browserDiscoveryError: "无法发送浏览器页面枚举请求",
+      });
+    }
+    return sent;
+  }
+
+  public createBrowserController(params: BrowserControllerOptions): boolean {
+    const matchedPage = params.target_id
+      ? useMFWStore.getState().browserPages.find((p) => p.target_id === params.target_id)
+      : undefined;
+    const label =
+      params.name?.trim() ||
+      matchedPage?.title?.trim() ||
+      matchedPage?.url?.trim() ||
+      params.url?.trim() ||
+      params.endpoint?.trim() ||
+      params.target_id?.trim() ||
+      `Browser (${params.mode})`;
+    return this.sendControllerConnection(
+      "/etl/mfw/create_browser_controller",
+      { type: "browser", params },
+      {
+        mode: params.mode,
+        target_id: params.target_id,
+        endpoint: params.endpoint,
+        url: matchedPage?.url || params.url,
+        name: label,
+      },
+    );
   }
 
   public createHarmonyOSController(params: HarmonyOSControllerOptions): boolean {

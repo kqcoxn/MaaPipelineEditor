@@ -14,7 +14,7 @@ export function getControllerDisplayName(
       ? ["window_name", "class_name", "hwnd"]
       : controllerType === "macos"
         ? ["window_name", "name", "window_id"]
-        : ["name", "udid", "serial", "connection", "library_path", "address", "socket_path", "uuid"];
+        : ["name", "udid", "serial", "url", "endpoint", "target_id", "connection", "library_path", "address", "socket_path", "uuid"];
   for (const key of keys) {
     const value = info[key];
     if (typeof value === "string" && value.trim() !== "") {

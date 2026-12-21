@@ -173,7 +173,7 @@ export const actionFieldSchema: Record<string, FieldType> = {
     type: FieldTypeEnum.Int,
     default: [1],
     step: 1,
-    desc: "触点编号，用于区分不同的触控点。可选，默认 0 。Adb 控制器：表示手指编号（0 为第一根手指，1 为第二根手指，以此类推）；iOS 真机支持 0..4 五个触点。Win32 控制器：表示鼠标按键编号（0 为左键，1 为右键，2 为中键，3 为 XBUTTON1，4 为 XBUTTON2）",
+    desc: "触点编号，用于区分不同的触控点。可选，默认 0 。Adb 控制器：表示手指编号（0 为第一根手指，1 为第二根手指，以此类推）；iOS 真机支持 0..4 五个触点；Win32 控制器：表示鼠标按键编号（0 为左键，1 为右键，2 为中键，3 为 XBUTTON1，4 为 XBUTTON2）；Browser 控制器 Mouse 模式用 0/1/2 表示左/右/中键，Touch 模式用 0..9 表示手指编号。",
   },
   touchTarget: {
     key: "target",
@@ -191,7 +191,7 @@ export const actionFieldSchema: Record<string, FieldType> = {
     type: FieldTypeEnum.Int,
     default: [1],
     step: 1,
-    desc: "触控压力，范围取决于控制器实现。可选，默认 0。iOS 控制器不支持压力，此值不影响注入结果。",
+    desc: "触控压力，范围取决于控制器实现。可选，默认 0。iOS 和 Browser 控制器忽略触点压力，此值不影响注入结果。",
   },
 
   // 按键相关

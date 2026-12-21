@@ -45,6 +45,14 @@ func (h *MFWHandler) Handle(msg models.Message, conn *server.Connection) *models
 			conn.Send(models.Message{Path: "/lte/mfw/ios_devices", Data: map[string]any{"success": false, "error": "MaaFramework 未初始化，请检查依赖安装和服务启动日志"}})
 			return nil
 		}
+		if path == "/etl/mfw/refresh_harmonyos_devices" {
+			conn.Send(models.Message{Path: "/lte/mfw/harmonyos_devices", Data: map[string]any{"success": false, "devices": []any{}, "error": "MaaFramework 未初始化，请检查依赖安装和服务启动日志"}})
+			return nil
+		}
+		if path == "/etl/mfw/refresh_browser_pages" {
+			conn.Send(models.Message{Path: "/lte/mfw/browser_pages", Data: map[string]any{"success": false, "pages": []any{}, "error": "MaaFramework 未初始化，请检查依赖安装和服务启动日志"}})
+			return nil
+		}
 		if path == listAdbVirtualDisplaysPath {
 			h.sendAdbVirtualDisplaysError(conn, msg, "MaaFramework 未初始化，请检查依赖安装和服务启动日志")
 			return nil
@@ -72,6 +80,10 @@ func (h *MFWHandler) Handle(msg models.Message, conn *server.Connection) *models
 		h.handleRefreshWin32Windows(conn, msg)
 	case "/etl/mfw/refresh_linux_sockets":
 		h.handleRefreshLinuxSockets(conn, msg)
+	case "/etl/mfw/refresh_harmonyos_devices":
+		go h.handleRefreshHarmonyOSDevices(conn, msg)
+	case "/etl/mfw/refresh_browser_pages":
+		go h.handleRefreshBrowserPages(conn, msg)
 
 	// 控制器相关路由
 	case "/etl/mfw/create_adb_controller":
@@ -90,6 +102,8 @@ func (h *MFWHandler) Handle(msg models.Message, conn *server.Connection) *models
 		go h.handleCreateCustomController(conn, msg)
 	case "/etl/mfw/create_harmonyos_controller":
 		go h.handleCreateHarmonyOSController(conn, msg)
+	case "/etl/mfw/create_browser_controller":
+		go h.handleCreateBrowserController(conn, msg)
 	case "/etl/mfw/create_ipc_controller":
 		go h.handleCreateIPCController(conn, msg)
 	case "/etl/mfw/disconnect_controller":

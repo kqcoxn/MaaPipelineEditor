@@ -53,10 +53,27 @@ type LinuxCompositorInfo struct {
 	SocketPath string `json:"socket_path"` // 套接字路径
 }
 
+// HarmonyOS (HDC) 设备信息
+type HarmonyOSDeviceInfo struct {
+	Name             string   `json:"name"`
+	HdcPath          string   `json:"hdc_path"`
+	Serial           string   `json:"serial"`
+	ScreencapMethods []string `json:"screencap_methods"`
+	InputMethods     []string `json:"input_methods"`
+	Config           string   `json:"config"`
+}
+
+// Browser 候选网页信息
+type BrowserPageInfo struct {
+	TargetID string `json:"target_id"`
+	Title    string `json:"title"`
+	URL      string `json:"url"`
+}
+
 // 控制器实例信息
 type ControllerInfo struct {
 	ControllerID   string    `json:"controller_id"`
-	Type           string    `json:"type"` // ADB/Win32/Linux/Custom
+	Type           string    `json:"type"` // ADB/Win32/Linux/Browser/HarmonyOS/IPC/Custom
 	Controller     any       `json:"-"`    // *maa.Controller
 	Connected      bool      `json:"connected"`
 	UUID           string    `json:"uuid"`

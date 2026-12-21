@@ -141,6 +141,77 @@ func (cm *ControllerManager) CreateHarmonyOSController(options HarmonyOSControll
 	return controllerID, nil
 }
 
+func harmonyOSScreencapMethodNames(methods harmonyos.ScreencapMethod) []string {
+	ordered := []struct {
+		value harmonyos.ScreencapMethod
+		name  string
+	}{
+		{harmonyos.ScreencapSnapshotDisplayAndRecv, "SnapshotDisplayAndRecv"},
+		{harmonyos.ScreencapScreenCap, "ScreenCap"},
+	}
+	return adbMethodNames(uint64(methods), ordered)
+}
+
+func harmonyOSInputMethodNames(methods harmonyos.InputMethod) []string {
+	ordered := []struct {
+		value harmonyos.InputMethod
+		name  string
+	}{
+		{harmonyos.InputHdcShell, "HdcShell"},
+	}
+	return adbMethodNames(uint64(methods), ordered)
+}
+
+// RefreshHarmonyOSDevices 扫描本机在线 HarmonyOS (HDC) 设备。
+func (dm *DeviceManager) RefreshHarmonyOSDevices(specifiedHDC string) ([]HarmonyOSDeviceInfo, error) {
+	hdcPath := strings.TrimSpace(specifiedHDC)
+	if strings.ContainsRune(hdcPath, 0) {
+		return nil, fmt.Errorf("HDC 路径不能包含 NUL")
+	}
+
+	var (
+		devices []*maa.HarmonyOSDevice
+		err     error
+	)
+	if hdcPath != "" {
+		devices, err = maa.FindHarmonyOSDevices(hdcPath)
+	} else {
+		devices, err = maa.FindHarmonyOSDevices()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("查找 HarmonyOS 设备失败: %w", err)
+	}
+
+	result := make([]HarmonyOSDeviceInfo, 0, len(devices))
+	for _, dev := range devices {
+		if dev == nil {
+			continue
+		}
+		sc := harmonyOSScreencapMethodNames(dev.ScreencapMethod)
+		if len(sc) == 0 {
+			sc = []string{"SnapshotDisplayAndRecv", "ScreenCap"}
+		}
+		in := harmonyOSInputMethodNames(dev.InputMethod)
+		if len(in) == 0 {
+			in = []string{"HdcShell"}
+		}
+		cfg := strings.TrimSpace(dev.Config)
+		if cfg == "" {
+			cfg = "{}"
+		}
+		result = append(result, HarmonyOSDeviceInfo{
+			Name:             dev.Name,
+			HdcPath:          dev.HDCPath,
+			Serial:           dev.HDCSerial,
+			ScreencapMethods: sc,
+			InputMethods:     in,
+			Config:           cfg,
+		})
+	}
+	logger.Info("MFW", "发现 %d 个 HarmonyOS 设备", len(result))
+	return result, nil
+}
+
 type IPCControllerOptions struct {
 	Connection string `json:"connection"`
 	Name       string `json:"name,omitempty"`

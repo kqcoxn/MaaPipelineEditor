@@ -37,6 +37,32 @@ func (h *MFWHandler) handleCreateCustomController(conn *server.Connection, msg m
 	conn.Send(models.Message{Path: "/lte/mfw/controller_created", Data: map[string]any{"success": true, "controller_id": id, "type": "custom"}})
 }
 
+func (h *MFWHandler) handleRefreshHarmonyOSDevices(conn *server.Connection, msg models.Message) {
+	var payload struct {
+		HdcPath string `json:"hdc_path"`
+	}
+	if msg.Data != nil {
+		raw, err := json.Marshal(msg.Data)
+		if err == nil {
+			err = json.Unmarshal(raw, &payload)
+		}
+		if err != nil {
+			conn.Send(models.Message{
+				Path: "/lte/mfw/harmonyos_devices",
+				Data: map[string]any{"success": false, "devices": []mfw.HarmonyOSDeviceInfo{}, "error": "HarmonyOS 发现参数无效: " + err.Error()},
+			})
+			return
+		}
+	}
+	devices, err := h.service.DeviceManager().RefreshHarmonyOSDevices(payload.HdcPath)
+	data := map[string]any{"success": err == nil, "devices": devices}
+	if err != nil {
+		data["devices"] = []mfw.HarmonyOSDeviceInfo{}
+		data["error"] = err.Error()
+	}
+	conn.Send(models.Message{Path: "/lte/mfw/harmonyos_devices", Data: data})
+}
+
 func (h *MFWHandler) handleCreateHarmonyOSController(conn *server.Connection, msg models.Message) {
 	release, err := h.service.AcquireControllerSetup()
 	if err != nil {

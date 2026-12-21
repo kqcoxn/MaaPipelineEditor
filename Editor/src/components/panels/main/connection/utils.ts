@@ -6,9 +6,9 @@ export const PLATFORM_TABS: Record<
   "windows" | "macos" | "linux",
   ControllerTab[]
 > = {
-  windows: ["adb", "ios", "win32", "gamepad", "harmonyos", "ipc", "custom"],
-  macos: ["adb", "ios", "macos", "playcover", "harmonyos", "ipc", "custom"],
-  linux: ["adb", "ios", "linux", "harmonyos", "ipc", "custom"],
+  windows: ["adb", "ios", "win32", "gamepad", "browser", "harmonyos", "ipc", "custom"],
+  macos: ["adb", "ios", "macos", "playcover", "browser", "harmonyos", "ipc", "custom"],
+  linux: ["adb", "ios", "linux", "browser", "harmonyos", "ipc", "custom"],
 };
 
 // macOS 默认方法配置

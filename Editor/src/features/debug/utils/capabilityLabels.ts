@@ -48,6 +48,7 @@ const controllerLabels: Record<string, string> = {
   ios: "iOS 真机",
   adb: "安卓设备",
   win32: "Windows 窗口",
+  browser: "Browser 浏览器",
   harmonyos: "HarmonyOS (HDC)",
   ipc: "IPC 控制器",
   custom: "Custom 动态库",
