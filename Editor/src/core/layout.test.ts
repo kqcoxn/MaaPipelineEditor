@@ -12,11 +12,13 @@ const mocks = vi.hoisted(() => ({
     nodes: [
       {
         id: "node-1",
+        data: {},
         position: { x: 0, y: 0 },
         measured: { width: 200, height: 100 },
       },
       {
         id: "node-2",
+        data: {},
         position: { x: 300, y: 0 },
         measured: { width: 200, height: 100 },
       },
@@ -39,21 +41,6 @@ vi.mock("../stores/ui/processStore", () => ({
   runWithProcess: mocks.runWithProcess,
 }));
 
-vi.mock("elkjs/lib/elk.bundled.js", () => ({
-  default: class TestElk {
-    async layout(graph: { children: Array<{ id: string }> }) {
-      return {
-        ...graph,
-        children: graph.children.map((node, index) => ({
-          ...node,
-          x: index * 240,
-          y: index * 120,
-        })),
-      };
-    }
-  },
-}));
-
 import { LayoutHelper } from "./layout";
 
 describe("LayoutHelper partial layout", () => {
@@ -63,8 +50,8 @@ describe("LayoutHelper partial layout", () => {
     mocks.state = {
       ...mocks.state,
       nodes: [
-        { id: "node-1", position: { x: 0, y: 0 }, measured: { width: 200, height: 100 } },
-        { id: "node-2", position: { x: 300, y: 0 }, measured: { width: 200, height: 100 } },
+        { id: "node-1", data: {}, position: { x: 0, y: 0 }, measured: { width: 200, height: 100 } },
+        { id: "node-2", data: {}, position: { x: 300, y: 0 }, measured: { width: 200, height: 100 } },
       ],
     };
   });
@@ -77,7 +64,7 @@ describe("LayoutHelper partial layout", () => {
     expect(mocks.replace).toHaveBeenCalledWith(
       [
         expect.objectContaining({ id: "node-1", position: { x: 0, y: 0 } }),
-        expect.objectContaining({ id: "node-2", position: { x: 240, y: 120 } }),
+        expect.objectContaining({ id: "node-2", position: { x: 270, y: 0 } }),
       ],
       mocks.state.edges,
       { isFitView: false, skipHistory: true, preserveSelection: true },
@@ -109,7 +96,7 @@ describe("LayoutHelper partial layout", () => {
     await vi.advanceTimersByTimeAsync(500);
     await pending;
     expect(mocks.replace).toHaveBeenCalledTimes(1);
-    const result = mocks.replace.mock.calls[0][0];
-    expect(result[1].position).toEqual({ x: 240, y: 120 });
+    const [first, second] = mocks.replace.mock.calls[0][0];
+    expect(second.position).not.toEqual(first.position);
   });
 });

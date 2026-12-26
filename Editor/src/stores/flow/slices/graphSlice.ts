@@ -11,7 +11,7 @@ import {
   getNodeAbsoluteRect,
   toRelativePositionFromParentAbsolute,
 } from "../utils/coordinateUtils";
-import { fitFlowView } from "../utils/viewportUtils";
+import { fitFlowView, showWholeFlow } from "../utils/viewportUtils";
 import { assignNodeOrders } from "@/stores/project/fileStore";
 import {
   buildEdgeIndexes,
@@ -72,9 +72,8 @@ export const createGraphSlice: StateCreator<
       // 确保 Group 节点排在子节点之前
       processedNodes = ensureGroupNodeOrder(processedNodes);
 
-      // 聚焦视图
       if (isFitView) {
-        fitFlowView(state.instance, state.viewport);
+        showWholeFlow(state.instance, state.size, processedNodes);
       }
 
       return {

@@ -44,4 +44,19 @@ describe("rerouteEdgesToNearestReplica", () => {
       target: "node_3",
     });
   });
+
+  it("每个来源各配一份副本，离得再近也不和别的来源抢同一份", () => {
+    const at = (x: number, y: number) => ({ position: { x, y } });
+    const near = createPipelineNode("near", { label: "Near", ...at(0, 0) });
+    const far = createPipelineNode("far", { label: "Far", ...at(0, 500) });
+    // 两份副本都离 near 近，但 far 也要有自己的一份。
+    const first = createExternalNode("first", { label: "Shared", ...at(300, 0) });
+    const second = createExternalNode("second", { label: "Shared", ...at(300, 200) });
+    const edges = [near, far].map(({ id }): EdgeType => ({
+      id, source: id, sourceHandle: SourceHandleTypeEnum.Next,
+      target: "first", targetHandle: TargetHandleTypeEnum.Target, label: 1, type: "marked",
+    }));
+    const result = rerouteEdgesToNearestReplica([near, far, first, second], edges);
+    expect(result.map(({ source, target }) => [source, target])).toEqual([["near", "first"], ["far", "second"]]);
+  });
 });

@@ -1,9 +1,11 @@
 import { emitAchievementEvent } from "@/features/achievements/bus";
 import { message } from "@/utils/ui/antdAppApi";
 import { layoutGraph, type LayoutRequest } from "./groupLayout";
+import { splitReferences } from "./splitReferences";
 import { dimensions, fitGroup, growAncestors, layoutRoots, parentId, requireSameParent } from "./layoutGeometry";
 
 import { useFlowStore, type NodeType } from "../stores/flow";
+import { showWholeFlow } from "../stores/flow/utils/viewportUtils";
 import {
   runWithProcess,
 } from "../stores/ui/processStore";
@@ -44,8 +46,9 @@ export class LayoutHelper {
     };
     try {
       await runWithProcess("正在重排节点", async (update) => {
-        // 等待首轮测量有明确上限；每次读取最新快照，避免局部选择持有旧对象。
-        for (let attempt = 0; attempt < 20; attempt++) {
+        // 等待首轮测量有明确上限，节点多时相应延长；每次读取最新快照，避免局部选择持有旧对象。
+        const attempts = Math.max(20, initial.nodes.length / 25);
+        for (let attempt = 0; attempt < attempts; attempt++) {
           const current = useFlowStore.getState();
           if (changedWhileMeasuring() || token !== LayoutHelper.requestId) return;
           if (current.nodes.every((node) => node.measured?.width && node.measured?.height)) break;
@@ -55,7 +58,9 @@ export class LayoutHelper {
         const snapshot = useFlowStore.getState();
         if (changedWhileMeasuring() || token !== LayoutHelper.requestId) return;
         update({ detail: "正在按分组计算布局", progress: 46 });
-        const nodes = await layoutGraph(snapshot.nodes, snapshot.edges, request);
+        // 只重排选中的部分时不增减节点。
+        const graph = request.ids ? snapshot : splitReferences(snapshot.nodes, snapshot.edges);
+        const nodes = await layoutGraph(graph.nodes, graph.edges, request);
         const current = useFlowStore.getState();
         if (token !== LayoutHelper.requestId) return;
         if (current.nodes !== snapshot.nodes || current.edges !== snapshot.edges) {
@@ -64,7 +69,10 @@ export class LayoutHelper {
         }
         if (nodes === snapshot.nodes) return;
         update({ detail: "正在应用新布局", progress: 84 });
-        current.replace(nodes, snapshot.edges, { isFitView: fitView && !request.ids, skipHistory: true, preserveSelection: true });
+        current.replace(nodes, graph.edges, { isFitView: false, skipHistory: true, preserveSelection: true });
+        if (fitView && !request.ids) {
+          showWholeFlow(current.instance, current.size, nodes);
+        }
         current.saveHistory(0, { category: "graph", action: "update", description: "自动布局" });
         if (userInitiated && nodes.length >= 3) emitAchievementEvent("achievement:layout_completed");
       });
