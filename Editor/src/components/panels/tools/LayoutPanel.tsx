@@ -4,7 +4,7 @@ import { Tooltip } from "antd";
 import classNames from "classnames";
 import IconFont from "../../iconfonts";
 import { type IconNames } from "../../iconfonts";
-import { useFlowStore } from "../../../stores/flow";
+import { useFlowStore, type NodeType } from "../../../stores/flow";
 import { useFileStore } from "@/stores/project/fileStore";
 import { isGroup } from "../../../core/layoutGeometry";
 import { LayoutHelper, AlignmentEnum } from "../../../core/layout";
@@ -23,6 +23,17 @@ interface LayoutToolType {
   disabled?: boolean;
   onClick: () => void;
   onDisabledClick?: () => void;
+}
+
+/**大图平时只渲染视口内的节点，截图前需全部渲染 */
+async function saveCanvasImage(selectedNodes: NodeType[], fileName: string) {
+  useFlowStore.setState({ renderAllNodes: true });
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await saveNodesToImage(selectedNodes, useFlowStore.getState().nodes, fileName);
+  } finally {
+    useFlowStore.setState({ renderAllNodes: false });
+  }
 }
 
 function LayoutPanel() {
@@ -169,13 +180,7 @@ function LayoutPanel() {
         iconName: "icon-guangquan",
         iconSize: 24,
         disabled: nodeCount === 0,
-        onClick: () => {
-          saveNodesToImage(
-            debouncedSelectedNodes as any,
-            useFlowStore.getState().nodes as any,
-            currentFileName,
-          );
-        },
+        onClick: () => void saveCanvasImage(debouncedSelectedNodes, currentFileName),
         onDisabledClick: () => message.error("没有可保存的节点"),
       },
     ];

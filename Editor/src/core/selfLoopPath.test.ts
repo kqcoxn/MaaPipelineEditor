@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getSelfLoopPath } from "./selfLoopPath";
+import { getRetryLoopPath, getSelfLoopPath } from "./selfLoopPath";
 
 const bounds = { minX: 100, minY: 200, maxX: 420, maxY: 380 };
 const directions = [
@@ -52,5 +52,26 @@ describe("self-loop routing", () => {
     expect(resized.labelY).toBeLessThan(-100);
     expect(getSelfLoopPath({ ...input, offset: { x: 0, y: -80 } }).labelY)
       .toBeLessThan(getSelfLoopPath(input).labelY);
+  });
+});
+
+describe("就地折返的自环", () => {
+  // 端点有宽度，出口在卡片外沿再往外 4 像素。
+  const outward: Record<string, { x: number; y: number }> = { right: { x: 4, y: 0 }, left: { x: -4, y: 0 }, bottom: { x: 0, y: 4 }, top: { x: 0, y: -4 } };
+
+  it.each(directions)("$sourcePosition 出口：留在卡片外侧，箭头指回卡片，几种自环互相错开", ({ sourcePosition, source: edge }) => {
+    const source = { x: edge.x + outward[sourcePosition].x, y: edge.y + outward[sourcePosition].y };
+    const loops = [{}, { jumpBack: true }, { error: true }, { error: true, jumpBack: true }]
+      .map((kind) => getRetryLoopPath({ source, sourcePosition, ...kind }));
+    for (const { path, tip, label } of loops) {
+      const points = [...path.matchAll(/(-?[\d.]+)[ ,](-?[\d.]+)/g)].map(([, x, y]) => ({ x: Number(x), y: Number(y) }));
+      for (const { x, y } of [...points, tip, label]) {
+        expect(x > bounds.minX && x < bounds.maxX && y > bounds.minY && y < bounds.maxY).toBe(false);
+      }
+      expect(Math.hypot(tip.x - source.x, tip.y - source.y)).toBeGreaterThan(10);
+    }
+    // next 和 on_error 各占一个出口，同一出口的「重试」和「做完再回来」要分开。
+    expect(loops[0].tip).not.toEqual(loops[1].tip);
+    expect(loops[2].tip).not.toEqual(loops[3].tip);
   });
 });

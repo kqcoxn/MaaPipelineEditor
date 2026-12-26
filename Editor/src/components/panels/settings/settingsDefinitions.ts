@@ -372,12 +372,12 @@ export const settingsDefinitions: ConfigItemDef[] = [
     label: "边走线模式",
     tipTitle: "边走线模式",
     tipContent:
-      "曲线：使用贝塞尔曲线连接节点，线条平滑流畅\n直角：使用阶梯状折线连接节点，路径规整清晰\n避让：自动绕过路径上的节点，智能规划路线",
+      "曲线：使用贝塞尔曲线连接节点，线条平滑流畅\n直角：使用阶梯状折线连接节点，路径规整清晰\n避让：绕开所有节点，去往同一处的线并成主干，其余的线分开排列；节点超过 300 个时，远距离连线平时只显示两端，选中节点后展开",
     type: "select",
     options: [
+      { value: "avoid", label: "避让" },
       { value: "bezier", label: "曲线" },
       { value: "smoothstep", label: "直角" },
-      { value: "avoid", label: "避让" },
     ],
     order: 1,
   },
@@ -388,7 +388,7 @@ export const settingsDefinitions: ConfigItemDef[] = [
     label: "显示边标签",
     tipTitle: "显示边标签",
     tipContent:
-      "开启时边中心会显示连接次序，若影响观察可关闭此选项；显示时会稍微增加拖拽节点时性能损耗，若造成明显卡顿请关闭此选项。",
+      "开启时连线上会显示识别的先后次序；避让模式下只有一个去向时不显示，几条线进同一入口时选中节点后显示。若影响观察或拖拽卡顿可关闭此选项。",
     type: "switch",
     checkedChildren: "显示",
     unCheckedChildren: "隐藏",
@@ -414,7 +414,7 @@ export const settingsDefinitions: ConfigItemDef[] = [
     label: "连线流动动画",
     tipTitle: "连线流动动画",
     tipContent:
-      "开启时通过流动虚线增强连接方向感。若画布连线较多，或在不同 DPI 的显示器之间切换后出现卡顿，可关闭此选项降低持续重绘开销。",
+      "开启时通过流动虚线增强连接方向感；避让模式下只有选中的节点或连线会流动。若出现卡顿，可关闭此选项降低持续重绘开销。",
     type: "switch",
     checkedChildren: "开启",
     unCheckedChildren: "关闭",

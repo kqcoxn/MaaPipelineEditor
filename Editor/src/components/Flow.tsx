@@ -32,9 +32,11 @@ import { useFlowStore, type EdgeType, type NodeType } from "../stores/flow";
 import { useShallow } from "zustand/shallow";
 import { useClipboardStore } from "@/stores/flow/clipboardStore";
 import { nodeTypes } from "./flow/nodes";
-import { NodeTypeEnum } from "./flow/nodes/constants";
+import { NodeTypeEnum, SourceHandleTypeEnum, TargetHandleTypeEnum } from "./flow/nodes/constants";
 import { edgeTypes } from "./flow/edges";
-import { AvoidanceRoutingProvider } from "./flow/avoidanceRoutingContext";
+import { EdgeRouteMonitor, EdgeRoutingContext } from "./flow/edgeRouting";
+import { LARGE_GRAPH_NODE_COUNT } from "@/core/routing";
+import { RouteEngine } from "@/core/routing/routeEngine";
 import { SelectionContextMenu } from "./flow/components/SelectionContextMenu";
 import { CanvasNodeContextMenu } from "./flow/nodes/components/CanvasNodeContextMenu";
 import NodeAddPanel, {
@@ -49,6 +51,15 @@ import { useEmbedMode } from "../hooks/useEmbedMode";
 import { sendToParent } from "../utils/embedBridge";
 import { useCanvasMotionPause } from "../hooks/useCanvasMotionPause";
 import { CanvasMotionContext } from "./flow/canvasMotionContext";
+
+/** 处理和出错的线压在主线下面；没变的线沿用同一个对象，不会跟着重渲染。 */
+const lowered = new WeakMap<EdgeType, EdgeType>();
+function lowerSideEdge(edge: EdgeType): EdgeType {
+  if (edge.sourceHandle !== SourceHandleTypeEnum.Error && edge.targetHandle !== TargetHandleTypeEnum.JumpBack) return edge;
+  let result = lowered.get(edge);
+  if (!result) lowered.set(edge, (result = { ...edge, zIndex: -1 } as EdgeType));
+  return result;
+}
 
 /**工作流 */
 // 按键监听
@@ -229,6 +240,12 @@ function MainFlow() {
     (state) => state.configs.quickCreateNodeOnConnectBlank,
   );
   const edgePathMode = useConfigStore((state) => state.configs.edgePathMode);
+  const [routeEngine] = useState(() => new RouteEngine());
+  const routeRevision = useFlowStore(
+    (state) => `${state.layoutRevision}:${state.topologyRevision}`,
+  );
+  const renderAllNodes = useFlowStore((state) => state.renderAllNodes);
+  const layeredEdges = useMemo(() => edges.map(lowerSideEdge), [edges]);
   const enableCanvasMotionPause = useConfigStore(
     (state) => state.configs.enableCanvasMotionPause,
   );
@@ -673,14 +690,14 @@ function MainFlow() {
     >
       <div id="mpe-island-host" className={style.islandHost} />
       <CanvasMotionContext.Provider value={canvasMotionContext}>
-        <AvoidanceRoutingProvider enabled={edgePathMode === "avoid"}>
+        <EdgeRoutingContext.Provider value={routeEngine}>
           <ReactFlow
             ref={selfElem}
             nodeTypes={nodeTypes}
             nodes={nodes}
             onNodesChange={onNodesChange}
             edgeTypes={edgeTypes}
-            edges={edges}
+            edges={layeredEdges}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
             onConnectStart={onConnectStart}
@@ -709,10 +726,12 @@ function MainFlow() {
             autoPanOnNodeDrag={false}
             preventScrolling={true}
             elevateNodesOnSelect={true}
+            onlyRenderVisibleElements={!renderAllNodes && nodes.length > LARGE_GRAPH_NODE_COUNT}
           >
             <Background bgColor={backgroundColor} />
             <Controls orientation="vertical" />
             <InstanceMonitor />
+            <EdgeRouteMonitor enabled={edgePathMode === "avoid"} revision={routeRevision} />
             <ViewportMonitor />
             {canvasActive && <>
               <KeyListener targetRef={selfElem} allowCopy={allowCopy} />
@@ -728,7 +747,7 @@ function MainFlow() {
             </>}
             <SnapGuidelines guidelines={snapGuidelines} />
           </ReactFlow>
-        </AvoidanceRoutingProvider>
+        </EdgeRoutingContext.Provider>
       </CanvasMotionContext.Provider>
       {canvasActive && <>
         <CanvasNodeContextMenu

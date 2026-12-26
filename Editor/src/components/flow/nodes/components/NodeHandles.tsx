@@ -2,6 +2,7 @@ import { memo, useMemo, useEffect } from "react";
 import {
   Handle,
   Position,
+  useStoreApi,
   useUpdateNodeInternals,
   useNodeId,
 } from "@xyflow/react";
@@ -52,6 +53,31 @@ function getHandlePositions(direction: HandleDirection): {
   }
 }
 
+/**
+ * 端点换到另一侧后通知 React Flow 重新量取位置。
+ * 节点首次出现时由 React Flow 统一测量，不在这里处理：逐个通知会让大图每个节点都触发一次整图更新。
+ */
+function useRefreshHandles(direction: HandleDirection) {
+  const nodeId = useNodeId();
+  const store = useStoreApi();
+  const updateNodeInternals = useUpdateNodeInternals();
+
+  useEffect(() => {
+    if (!nodeId) return;
+    // 与已量取的位置比较：节点移出视口期间换了方向，回来时也能发现。
+    const measured = store.getState().nodeLookup.get(nodeId)?.internals.handleBounds?.target?.[0];
+    if (!measured || measured.position === getHandlePositions(direction).targetPosition) return;
+    // 确保更新生效
+    updateNodeInternals(nodeId);
+    const timer1 = setTimeout(() => updateNodeInternals(nodeId), 0);
+    const timer2 = setTimeout(() => updateNodeInternals(nodeId), 50);
+    return () => {
+      clearTimeout(timer1);
+      clearTimeout(timer2);
+    };
+  }, [direction, nodeId, store, updateNodeInternals]);
+}
+
 interface PipelineNodeHandlesProps {
   direction?: HandleDirection;
   /** 是否使用极简风格样式 */
@@ -61,27 +87,12 @@ interface PipelineNodeHandlesProps {
 /**Pipeline 节点端点组件 */
 export const PipelineNodeHandles = memo<PipelineNodeHandlesProps>(
   ({ direction = DEFAULT_HANDLE_DIRECTION, minimal = false }) => {
-    const nodeId = useNodeId();
-    const updateNodeInternals = useUpdateNodeInternals();
-
     const { targetPosition, sourcePosition, isVertical } = useMemo(
       () => getHandlePositions(direction),
       [direction],
     );
 
-    // 方向改变
-    useEffect(() => {
-      if (nodeId) {
-        // 确保更新生效
-        updateNodeInternals(nodeId);
-        const timer1 = setTimeout(() => updateNodeInternals(nodeId), 0);
-        const timer2 = setTimeout(() => updateNodeInternals(nodeId), 50);
-        return () => {
-          clearTimeout(timer1);
-          clearTimeout(timer2);
-        };
-      }
-    }, [direction, nodeId, updateNodeInternals]);
+    useRefreshHandles(direction);
 
     // 根据方向和风格选择样式类
     const handleClass = minimal
@@ -164,26 +175,12 @@ interface ExternalNodeHandlesProps {
 /**External 节点端点组件 */
 export const ExternalNodeHandles = memo<ExternalNodeHandlesProps>(
   ({ direction = DEFAULT_HANDLE_DIRECTION }) => {
-    const nodeId = useNodeId();
-    const updateNodeInternals = useUpdateNodeInternals();
-
     const { targetPosition, isVertical } = useMemo(
       () => getHandlePositions(direction),
       [direction],
     );
 
-    // 方向改变
-    useEffect(() => {
-      if (nodeId) {
-        updateNodeInternals(nodeId);
-        const timer1 = setTimeout(() => updateNodeInternals(nodeId), 0);
-        const timer2 = setTimeout(() => updateNodeInternals(nodeId), 50);
-        return () => {
-          clearTimeout(timer1);
-          clearTimeout(timer2);
-        };
-      }
-    }, [direction, nodeId, updateNodeInternals]);
+    useRefreshHandles(direction);
 
     const handleClass = isVertical ? style.handleVertical : style.handle;
     const externalStyle = isVertical ? { left: "30%" } : { top: "30%" };
@@ -222,26 +219,12 @@ interface AnchorNodeHandlesProps {
 /**Anchor 节点端点组件 */
 export const AnchorNodeHandles = memo<AnchorNodeHandlesProps>(
   ({ direction = DEFAULT_HANDLE_DIRECTION }) => {
-    const nodeId = useNodeId();
-    const updateNodeInternals = useUpdateNodeInternals();
-
     const { targetPosition, isVertical } = useMemo(
       () => getHandlePositions(direction),
       [direction],
     );
 
-    // 方向改变
-    useEffect(() => {
-      if (nodeId) {
-        updateNodeInternals(nodeId);
-        const timer1 = setTimeout(() => updateNodeInternals(nodeId), 0);
-        const timer2 = setTimeout(() => updateNodeInternals(nodeId), 50);
-        return () => {
-          clearTimeout(timer1);
-          clearTimeout(timer2);
-        };
-      }
-    }, [direction, nodeId, updateNodeInternals]);
+    useRefreshHandles(direction);
 
     const handleClass = isVertical ? style.handleVertical : style.handle;
     const anchorStyle = isVertical ? { left: "30%" } : { top: "30%" };

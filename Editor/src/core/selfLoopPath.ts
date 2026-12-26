@@ -1,6 +1,36 @@
-import { buildPathString, type Point } from "./avoidanceUtils";
+import type { Point } from "./routing";
+import { buildPathString } from "./routing/path";
 
 type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
+
+/** 出口外侧折返的宽和高；比别的线离卡片的最近距离窄，不会和路过的竖线贴在一起。 */
+const RETRY_LOOP = { width: 10, height: 26, radius: 5 };
+
+/**
+ * 避让模式的自环：从出口出来就地折回卡片边上，表示还停在这一步就再做一次。
+ * tip 是箭头尖端，rotation 是它的朝向（0 为向右）。
+ */
+export function getRetryLoopPath({ source, sourcePosition, error = false, jumpBack = false }: {
+  source: Point;
+  sourcePosition: string;
+  error?: boolean;
+  jumpBack?: boolean;
+}) {
+  const horizontal = sourcePosition === "left" || sourcePosition === "right";
+  const outward = sourcePosition === "left" || sourcePosition === "top" ? -1 : 1;
+  // next 往前折、做完再回来往后折，出错相反，同一张卡片上的几个自环互相错开。
+  const turn = (error === jumpBack ? -1 : 1) * RETRY_LOOP.height;
+  const out = outward * RETRY_LOOP.width;
+  const at = (along: number, across: number): Point =>
+    horizontal ? { x: source.x + along, y: source.y + across } : { x: source.x + across, y: source.y + along };
+  const tip = at(-outward * 3, turn);
+  return {
+    path: buildPathString([source, at(out, 0), at(out, turn), tip], RETRY_LOOP.radius),
+    label: at(out, turn / 2),
+    tip,
+    rotation: { right: 180, left: 0, bottom: 270, top: 90 }[sourcePosition] ?? 180,
+  };
+}
 
 /** 自环沿节点外侧绕行，标签固定在外侧横/竖段，避免被节点遮挡。 */
 export function getSelfLoopPath({

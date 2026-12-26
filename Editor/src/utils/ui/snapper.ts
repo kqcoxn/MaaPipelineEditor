@@ -1,8 +1,8 @@
 import { message } from "@/utils/ui/antdAppApi";
 import { toPng } from "html-to-image";
 import { emitAchievementEvent } from "@/features/achievements/bus";
-import { getNodesBounds, getViewportForBounds } from "@xyflow/react";
-import type { Node } from "@xyflow/react";
+import { getNodesBounds } from "@xyflow/react";
+import type { Node, Rect } from "@xyflow/react";
 
 /**
  * 下载图片到本地
@@ -12,6 +12,24 @@ function downloadImage(dataUrl: string, filename: string = "pipeline.png") {
   a.setAttribute("download", filename);
   a.setAttribute("href", dataUrl);
   a.click();
+}
+
+/** 图上看不见的元素：连线加宽的点击范围。跳过它们，大图导出快得多。 */
+const INVISIBLE = ".react-flow__edge-interaction";
+const isVisible = (node: HTMLElement) => !(node instanceof Element && node.matches(INVISIBLE));
+
+/** 回头的线会绕到所有卡片外面，图片范围要把它们也包进去。 */
+function includeEdges(bounds: Rect, viewport: HTMLElement): Rect {
+  let { x: left, y: top } = bounds;
+  let [right, bottom] = [left + bounds.width, top + bounds.height];
+  for (const path of viewport.querySelectorAll<SVGPathElement>("path.react-flow__edge-path")) {
+    const box = path.getBBox();
+    left = Math.min(left, box.x);
+    top = Math.min(top, box.y);
+    right = Math.max(right, box.x + box.width);
+    bottom = Math.max(bottom, box.y + box.height);
+  }
+  return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
 /**
@@ -44,29 +62,21 @@ export async function saveNodesToImage(
 
     // 计算边界
     const nodesBounds = getNodesBounds(targetNodes);
+    const bounds = selectedNodes.length > 0 ? nodesBounds : includeEdges(nodesBounds, viewportElement);
     const padding = 50; // 边距
-    const imageWidth = Math.ceil(nodesBounds.width + padding * 2);
-    const imageHeight = Math.ceil(nodesBounds.height + padding * 2);
-
-    // 计算视口变换
-    const viewport = getViewportForBounds(
-      nodesBounds,
-      imageWidth,
-      imageHeight,
-      0.5,
-      2,
-      0.1
-    );
+    const imageWidth = Math.ceil(bounds.width + padding * 2);
+    const imageHeight = Math.ceil(bounds.height + padding * 2);
 
     // 转换
     const dataUrl = await toPng(viewportElement, {
       backgroundColor: "#ffffff",
       width: imageWidth,
       height: imageHeight,
+      filter: isVisible,
       style: {
         width: `${imageWidth}px`,
         height: `${imageHeight}px`,
-        transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
+        transform: `translate(${padding - bounds.x}px, ${padding - bounds.y}px)`,
       },
     });
 

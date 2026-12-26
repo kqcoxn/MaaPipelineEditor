@@ -10,7 +10,7 @@ import {
   getSmoothStepPath,
   Position,
 } from "@xyflow/react";
-import { getSelfLoopPath } from "../../core/selfLoopPath";
+import { getRetryLoopPath, getSelfLoopPath } from "../../core/selfLoopPath";
 import classNames from "classnames";
 import { StableEdgeLabelRenderer } from "./StableEdgeLabelRenderer";
 
@@ -20,11 +20,10 @@ import {
   SourceHandleTypeEnum,
   TargetHandleTypeEnum,
 } from "./nodes";
-import { useEdgeFocusRelated } from "./focusSelectors";
-import {
-  useAvoidanceRoutingContext,
-  type AvoidanceRoutingContextValue,
-} from "./avoidanceRoutingContext";
+import { useEdgeEmphasized, useEdgeFocusRelated } from "./focusSelectors";
+import { useEdgeRoute } from "./edgeRouting";
+import { buildRoutePath, buildStubPath } from "@/core/routing/path";
+import type { Side } from "@/core/routing";
 import { useCanvasMotionContext } from "./canvasMotionContext";
 import { emitAchievementEvent } from "@/features/achievements/bus";
 
@@ -248,42 +247,11 @@ function getSmoothStepEdgePath({
   return [path, labelX, labelY];
 }
 
-// 避让路径
-function getAvoidanceEdgePath({
-  sourceX,
-  sourceY,
-  targetX,
-  targetY,
-  sourcePosition,
-  targetPosition,
-  sourceId,
-  targetId,
-  getAvoidancePath,
-  edgeId,
-}: {
-  sourceX: number;
-  sourceY: number;
-  targetX: number;
-  targetY: number;
-  sourcePosition: string;
-  targetPosition: string;
-  sourceId: string;
-  targetId: string;
-  getAvoidancePath: AvoidanceRoutingContextValue["getAvoidancePath"];
-  edgeId: string;
-}): [string, number, number] {
-  const result = getAvoidancePath({
-    edgeId,
-    sourceId,
-    targetId,
-    sourceXY: { x: sourceX, y: sourceY },
-    targetXY: { x: targetX, y: targetY },
-    sourcePosition,
-    targetPosition,
-  });
-
-  return [result.path, result.labelX, result.labelY];
-}
+const AVOID_CORNER_RADIUS = 10;
+/** 箭头尖端指向入口。 */
+const ARROW_ROTATION: Record<string, number> = { left: 0, top: 90, right: 180, bottom: 270 };
+/** 与 edges.module.less 中 stroke-dasharray 的一个周期一致。 */
+const DASH_PERIOD = 35;
 
 function MarkedEdge(props: EdgeProps) {
   const { screenToFlowPosition } = useReactFlow();
@@ -296,15 +264,24 @@ function MarkedEdge(props: EdgeProps) {
     (state) => state.configs.enableEdgeAnimation,
   );
   const edgePathMode = useConfigStore((state) => state.configs.edgePathMode);
-  const { getAvoidancePath } = useAvoidanceRoutingContext();
   const { beginCanvasMotionPause, endCanvasMotionPause } =
     useCanvasMotionContext();
 
   const isSelfLoop = props.source === props.target;
-  // 仅自环订阅自身节点尺寸，确保折叠、调整大小和分组移动后仍绕过卡片。
+  const isAvoid = edgePathMode === "avoid";
+  const isEmphasized = useEdgeEmphasized(
+    props.id,
+    props.source,
+    props.target,
+    props.selected ?? false,
+  );
+  const route = useEdgeRoute(props, isAvoid && !isSelfLoop, isEmphasized);
+  // 大图里的远距离连线平时只画两端短桩，选中它或它的端点节点时再画完整。
+  const isCollapsed = !!route?.collapsed && !isEmphasized;
+  // 仅绕卡片一圈的自环订阅自身节点尺寸，确保折叠、调整大小和分组移动后仍绕过卡片。
   const loopNode = useStore(useCallback(
-    (state) => isSelfLoop ? state.nodeLookup.get(props.source) : undefined,
-    [isSelfLoop, props.source],
+    (state) => isSelfLoop && !isAvoid ? state.nodeLookup.get(props.source) : undefined,
+    [isAvoid, isSelfLoop, props.source],
   ));
 
   const actualSourcePosition = props.sourcePosition.toLowerCase();
@@ -334,8 +311,23 @@ function MarkedEdge(props: EdgeProps) {
     }
   }, [edgeControlResetKey, edgeControlResetTargetIds, props.id]);
 
+  const isError = props.sourceHandleId === SourceHandleTypeEnum.Error;
+  const isJumpBack = props.targetHandleId === TargetHandleTypeEnum.JumpBack;
+  const retryLoop = useMemo(
+    () => isSelfLoop && isAvoid
+      ? getRetryLoopPath({
+          source: { x: props.sourceX, y: props.sourceY },
+          sourcePosition: actualSourcePosition,
+          error: isError,
+          jumpBack: isJumpBack,
+        })
+      : null,
+    [actualSourcePosition, isAvoid, isError, isJumpBack, isSelfLoop, props.sourceX, props.sourceY],
+  );
+
   // 计算边的路径
-  const [edgePath, labelX, labelY] = useMemo(() => {
+  const [edgePath, labelX, labelY, dashPhase = 0] = useMemo((): [string, number, number, number?] => {
+    if (retryLoop) return [retryLoop.path, retryLoop.label.x, retryLoop.label.y];
     if (isSelfLoop && loopNode) {
       const { x, y } = loopNode.internals.positionAbsolute;
       const result = getSelfLoopPath({
@@ -347,28 +339,30 @@ function MarkedEdge(props: EdgeProps) {
           maxX: x + (loopNode.measured.width ?? loopNode.width ?? 200),
           maxY: y + (loopNode.measured.height ?? loopNode.height ?? 100),
         },
-        error: props.sourceHandleId === SourceHandleTypeEnum.Error,
-        jumpBack: props.targetHandleId === TargetHandleTypeEnum.JumpBack,
+        error: isError,
+        jumpBack: isJumpBack,
         radius: edgePathMode === "smoothstep" ? 0 : 8,
         offset: edgePathMode === "bezier" ? controlOffset : undefined,
       });
       return [result.path, result.labelX, result.labelY];
     }
 
-    // 避让模式：使用避让路径算法
-    if (edgePathMode === "avoid") {
-      return getAvoidanceEdgePath({
-        sourceX: props.sourceX,
-        sourceY: props.sourceY,
-        targetX: props.targetX,
-        targetY: props.targetY,
-        sourcePosition: actualSourcePosition,
-        targetPosition: actualTargetPosition,
-        sourceId: props.source,
-        targetId: props.target,
-        getAvoidancePath,
-        edgeId: props.id,
-      });
+    if (route && !route.collapsed) {
+      const { path, length } = buildRoutePath(route.points, AVOID_CORNER_RADIUS);
+      // 汇入同一主干的线从终点对齐虚线，叠在一起时流动才一致。
+      return [path, route.label.x, route.label.y, route.trunk === "target" ? -length : 0];
+    }
+    if (isCollapsed) {
+      return [
+        buildStubPath(
+          { x: props.sourceX, y: props.sourceY },
+          actualSourcePosition as Side,
+          { x: props.targetX, y: props.targetY },
+          actualTargetPosition as Side,
+        ),
+        props.sourceX,
+        props.sourceY,
+      ];
     }
 
     // 直角模式：直接使用直角路径
@@ -407,10 +401,11 @@ function MarkedEdge(props: EdgeProps) {
       targetPosition: actualTargetPosition,
     });
   }, [
+    retryLoop,
     isSelfLoop,
     loopNode,
-    props.sourceHandleId,
-    props.targetHandleId,
+    isError,
+    isJumpBack,
     props.sourceX,
     props.sourceY,
     props.targetX,
@@ -419,10 +414,8 @@ function MarkedEdge(props: EdgeProps) {
     actualTargetPosition,
     controlOffset,
     edgePathMode,
-    getAvoidancePath,
-    props.source,
-    props.target,
-    props.id,
+    route,
+    isCollapsed,
   ]);
 
   // 处理拖拽开始
@@ -501,43 +494,45 @@ function MarkedEdge(props: EdgeProps) {
     focusOpacity,
   });
 
-  const edgeClass = useMemo(() => {
-    let markClass = "";
-    if (props.selected) {
-      markClass = style["edge-selected"];
-    } else {
-      const isJumpBack = props.targetHandleId === TargetHandleTypeEnum.JumpBack;
-
-      switch (props.sourceHandleId) {
-        case SourceHandleTypeEnum.Next:
-          markClass = isJumpBack ? style["edge-jumpback"] : style["edge-next"];
-          break;
-        case SourceHandleTypeEnum.Error:
-          markClass = isJumpBack
-            ? style["edge-error-jumpback"]
-            : style["edge-error"];
-          break;
-      }
-    }
-
-    return classNames(style.edge, markClass, {
-      [style["edge-animated"]]: enableEdgeAnimation,
-    });
-  }, [
-    enableEdgeAnimation,
-    props.selected,
-    props.sourceHandleId,
-    props.targetHandleId,
-  ]);
-
-  const labelClass = useMemo(
-    () =>
-      classNames({
-        [style.label]: true,
-        [style["label-selected"]]: props.selected,
-      }),
-    [props.selected],
+  const kindClass = isError
+    ? isJumpBack ? "error-jumpback" : "error"
+    : isJumpBack ? "jumpback" : "next";
+  const edgeClass = classNames(
+    style.edge,
+    props.selected ? style["edge-selected"] : style[`edge-${kindClass}`],
+    {
+      // 避让模式平时用实线，几条线并成一股时不会忽虚忽实；正在看的线才流动，指明方向。
+      [style["edge-solid"]]: isAvoid && !isEmphasized,
+      [style["edge-emphasized"]]: isEmphasized,
+      [style["edge-animated"]]: enableEdgeAnimation && !isCollapsed && (!isAvoid || isEmphasized),
+      [style["edge-collapsed"]]: isCollapsed,
+    },
   );
+
+  // 序号表示识别的先后，只有一个去向时没有意义。
+  const hasSiblings = useFlowStore(
+    useCallback(
+      (state) => {
+        let count = 0;
+        for (const id of state.outgoingEdgeIdsByNodeId.get(props.source) ?? []) {
+          if (state.edgeById.get(id)?.sourceHandle === props.sourceHandleId && ++count > 1) return true;
+        }
+        return false;
+      },
+      [props.source, props.sourceHandleId],
+    ),
+  );
+  // 几个来源合用主干，或几条处理、出错的线进同一个入口时，序号说不清是谁的，正在看这条线时再显示。
+  const isLabelClear = !route || (!route.shared && (route.isOnlyArrival || kindClass === "next"));
+  const showLabel =
+    showEdgeLabel && !isCollapsed && props.label != null && (hasSiblings || props.selected) &&
+    // 就地折返的自环旁边放不下序号，卡片的去向列表里有。
+    (!retryLoop || props.selected) &&
+    (isLabelClear || isEmphasized);
+
+  const labelClass = classNames(style.label, style[`label-${kindClass}`], {
+    [style["label-selected"]]: props.selected,
+  });
   const labelStyle = useMemo(() => {
     const baseStyle: React.CSSProperties = {
       transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
@@ -577,7 +572,21 @@ function MarkedEdge(props: EdgeProps) {
 
   return (
     <g style={opacityStyle}>
-      <BaseEdge className={edgeClass} id={props.id} path={edgePath} />
+      <BaseEdge
+        className={edgeClass}
+        id={props.id}
+        path={edgePath}
+        style={dashPhase ? ({ "--mpe-dash-phase": `${dashPhase % DASH_PERIOD}px` } as React.CSSProperties) : undefined}
+      />
+      {!isCollapsed && (
+        <path
+          className={classNames(edgeClass, style["edge-arrow"])}
+          d="M -9 -6 L 0 0 L -9 6"
+          transform={retryLoop
+            ? `translate(${retryLoop.tip.x} ${retryLoop.tip.y}) rotate(${retryLoop.rotation}) scale(0.7)`
+            : `translate(${props.targetX} ${props.targetY}) rotate(${ARROW_ROTATION[actualTargetPosition] ?? 0})`}
+        />
+      )}
       <StableEdgeLabelRenderer>
         {/* 可拖拽的控制点 */}
         {showEdgeControlPoint && edgePathMode === "bezier" && (
@@ -594,7 +603,7 @@ function MarkedEdge(props: EdgeProps) {
           />
         )}
         {/* 标签 */}
-        {showEdgeLabel && props.label != null ? (
+        {showLabel ? (
           <div className={labelClass} style={labelStyle}>
             {props.label}
           </div>
