@@ -15,6 +15,7 @@ export const createViewSlice: StateCreator<FlowStore, [], [], FlowViewState> = (
     set({ pendingViewport: validViewport(viewport) ?? null });
   },
   size: { width: 0, height: 0 },
+  renderAllNodes: false,
 
   // 更新 ReactFlow 实例
   updateInstance(instance: ReactFlowInstance) {

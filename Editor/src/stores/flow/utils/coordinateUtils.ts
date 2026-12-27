@@ -161,11 +161,33 @@ export function toRelativePosition(
   );
 }
 
+/** 把几个方框都包进去的范围。 */
+export function rectAround(rects: RectLike[]): RectLike {
+  const [x, y] = [Math.min(...rects.map((rect) => rect.x)), Math.min(...rects.map((rect) => rect.y))];
+  return {
+    x, y,
+    width: Math.max(...rects.map((rect) => rect.x + rect.width)) - x,
+    height: Math.max(...rects.map((rect) => rect.y + rect.height)) - y,
+  };
+}
+
+/** 坐标超过它就是脚本里写坏了，没有图会排得这么远。 */
+const MAX_COORDINATE = 1e6;
+export const isSaneCoordinate = (value: number) => Math.abs(value) < MAX_COORDINATE;
+
+/** 坐标缺了、不是数字或远得离谱时当作原点。留着的话排版会跟着算坏，整张图都找不到，走线还会卡死页面。 */
+function sanePosition(position: unknown): PositionType {
+  const { x, y } = (position ?? {}) as Partial<PositionType>;
+  const [left, top] = [Number(x), Number(y)];
+  return isSaneCoordinate(left) && isSaneCoordinate(top) ? { x: left, y: top } : { x: 0, y: 0 };
+}
+
 export function normalizeImportedNodePosition(
-  node: NodeType,
+  imported: NodeType,
   allNodes: NodeLookup,
   coordinateMode: CoordinateMode,
 ): NodeType {
+  const node: NodeType = { ...imported, position: sanePosition(imported.position) };
   const parentId = getParentId(node);
   if (!parentId) {
     return node;
@@ -188,7 +210,7 @@ export function normalizeImportedNodePosition(
     ...node,
     position: toRelativePositionFromParentAbsolute(
       node.position,
-      parentNode.position,
+      sanePosition(parentNode.position),
     ),
   };
 }

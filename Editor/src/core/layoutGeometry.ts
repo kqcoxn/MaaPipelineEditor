@@ -7,14 +7,21 @@ export const GROUP_HEADER = 36;
 export const MIXED_SCOPE_MESSAGE = "请选择同一分组内的节点，或选择分组框进行整体操作";
 export const parentId = (node: NodeType) => (node as NodeType & { parentId?: string }).parentId;
 export const isGroup = (node: NodeType) => node.type === NodeTypeEnum.Group;
+/** 比这还大的尺寸是脚本里写坏的（分组的尺寸存在脚本里），按没有尺寸算。 */
+const MAX_SIZE = 1e6;
+const isSaneSize = (value: number) => value > 0 && value < MAX_SIZE;
 export const dimensions = (node: NodeType) => {
   const rect = getNodeAbsoluteRect(node, []);
   return {
     ...rect,
-    width: Number.isFinite(rect.width) && rect.width > 0 ? rect.width : 200,
-    height: Number.isFinite(rect.height) && rect.height > 0 ? rect.height : 100,
+    width: isSaneSize(rect.width) ? rect.width : 200,
+    height: isSaneSize(rect.height) ? rect.height : 100,
   };
 };
+
+/** 从自己往外：自己、所在的分组、再上一层分组…… */
+export const selfAndAncestors = (node: NodeType, lookup: ReadonlyMap<string, NodeType>): NodeType[] =>
+  [node, ...resolveParentChain(node, lookup).reverse()];
 
 /** 去掉已选祖先的后代，避免父子重复移动。所有返回值均来自最新快照。 */
 export function layoutRoots(nodes: NodeType[], ids?: string[]): NodeType[] {

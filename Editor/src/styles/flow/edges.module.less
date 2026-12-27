@@ -1,11 +1,10 @@
 @import "./flow.less";
 
-@jumpback-color: #f97316;
-
 .edge {
   stroke: @norm-color;
   stroke-width: 3;
-  stroke-dasharray: 30, 5;
+  stroke-dasharray: @edge-dash, @edge-gap;
+  stroke-dashoffset: var(--mpe-dash-phase, 0);
   --xy-edge-stroke-selected-default: #ff0000;
   @trans: 0.2s ease;
   transition: stroke @trans, stroke-width @trans;
@@ -18,50 +17,108 @@
 
 @keyframes dash-animation {
   from {
-    stroke-dashoffset: 0;
+    stroke-dashoffset: var(--mpe-dash-phase, 0px);
   }
   to {
-    stroke-dashoffset: -35;
+    stroke-dashoffset: calc(var(--mpe-dash-phase, 0px) - (@edge-dash + @edge-gap));
   }
 }
 
 .edge-next {
-  stroke: @next-color;
+  stroke: @main-line-color;
+}
+
+.edge-solid {
+  stroke-dasharray: none;
+}
+
+// 平时主线最醒目，处理和出错的线都画出来但退到后面
+.side-line(@color) {
+  stroke: @color;
+  stroke-width: 2;
+
+  &.edge-solid {
+    stroke: mix(@color, #fff, 58%);
+    stroke-width: 1.6;
+  }
 }
 
 .edge-error {
-  stroke: @error-color;
+  .side-line(@error-color);
 }
 
 .edge-jumpback {
-  stroke: @jumpback-color;
+  .side-line(@jumpback-color);
 }
 
 .edge-error-jumpback {
-  stroke: #a855f7;
+  .side-line(@error-jumpback-color);
+}
+
+.edge-emphasized {
+  stroke-width: 3;
 }
 
 .edge-selected {
   stroke-width: 4;
 }
 
+.edge-arrow {
+  fill: none;
+  stroke-dasharray: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+  animation: none;
+
+  // 线身选中后由 React Flow 变色，箭头跟着变
+  &.edge-selected {
+    stroke: var(--xy-edge-stroke-selected-default);
+  }
+}
+
+// 与卡片去向列表里的序号同色
 .label {
   position: absolute;
-  background-color: rgba(white, 0.8);
-  border: 1px solid rgba(black, 0.1);
-  border-radius: 4px;
-  padding: 0px 4px;
+  min-width: 17px;
+  padding: 0 3px;
   box-sizing: border-box;
+  border: 1.5px solid @main-line-color;
+  border-radius: 9px;
+  background-color: #fff;
+  color: @main-line-color;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  text-align: center;
+  white-space: nowrap;
   z-index: 11;
   @trans: 0.2s ease;
   transition: background-color @trans, border-color @trans, font-size @trans,
     opacity @trans;
 }
 
+.label-color(@color, @text: @color) {
+  border-color: mix(@color, #fff, 75%);
+  color: @text;
+}
+
+.label-jumpback {
+  .label-color(@jumpback-color, darken(@jumpback-color, 6%));
+}
+
+.label-error {
+  .label-color(@error-color);
+}
+
+.label-error-jumpback {
+  .label-color(@error-jumpback-color);
+}
+
 .label-selected {
-  background-color: rgba(white, 1);
-  border: 1px solid rgba(black, 0.6);
-  font-size: 16px;
+  border-color: rgba(black, 0.6);
+  font-size: 14px;
+  line-height: 18px;
 }
 
 // 可拖拽的控制点

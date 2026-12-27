@@ -8,7 +8,7 @@ import { getNodeTypeLabelKey, useFlowStore } from "../../../stores/flow";
 import { useConfigStore } from "@/stores/app/configStore";
 import { NodeTypeEnum } from "./constants";
 import { useNodeFocusState } from "../focusSelectors";
-import { ExternalNodeHandles } from "./components/NodeHandles";
+import { ReferenceNodeHandles } from "./components/NodeHandles";
 
 /**外部节点内容 */
 const ENodeContent = memo(
@@ -32,7 +32,7 @@ const ENodeContent = memo(
             </span>
           )}
         </div>
-        <ExternalNodeHandles direction={data.handleDirection} />
+        <ReferenceNodeHandles kind="external" direction={data.handleDirection} />
       </>
     );
   },

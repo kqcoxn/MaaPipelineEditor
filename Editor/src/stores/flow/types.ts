@@ -249,6 +249,7 @@ export interface FlowViewState {
   pendingViewport: Viewport | null;
   requestViewport: (viewport?: Viewport) => void;
   size: { width: number; height: number };
+  renderAllNodes: boolean; // 大图临时关闭视口裁剪，见 core/renderAllNodes.ts
   updateInstance: (instance: ReactFlowInstance) => void;
   updateViewport: (viewport: Viewport) => void;
   updateSize: (width: number, height: number) => void;

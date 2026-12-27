@@ -14,7 +14,7 @@ import {
 } from "../../../stores/flow";
 import { useConfigStore } from "@/stores/app/configStore";
 import { NodeTypeEnum } from "./constants";
-import { AnchorNodeHandles } from "./components/NodeHandles";
+import { ReferenceNodeHandles } from "./components/NodeHandles";
 import { crossFileService } from "../../../services/crossFileService";
 import { isEmbedEnvironment } from "../../../utils/embedBridge";
 import { useEmbedStore } from "../../../stores/embed/embedStore";
@@ -89,7 +89,7 @@ const ANodeContent = memo(
             </Popover>
           )}
         </div>
-        <AnchorNodeHandles direction={data.handleDirection} />
+        <ReferenceNodeHandles kind="anchor" direction={data.handleDirection} />
       </>
     );
   },
