@@ -279,7 +279,7 @@ export function flowToPipeline(datas?: FlowToOptions): PipelineObjType {
           ...exportConfig,
           coordinateMode: "absolute-v1",
           ...(normalizedViewport && { savedViewport: normalizedViewport }),
-          filename: fileState.currentFile.fileName,
+          filename: fileName,
           version: `v${globalConfig.version}`,
         },
       },
