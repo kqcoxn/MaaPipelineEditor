@@ -36,6 +36,7 @@ import { nodeTypes } from "./flow/nodes";
 import { edgeKindOf, NodeTypeEnum } from "./flow/nodes/constants";
 import { edgeTypes } from "./flow/edges";
 import { FarViewMonitor } from "./flow/FarView";
+import { RelayoutMonitor } from "./flow/RelayoutMonitor";
 import { EdgeRouteMonitor, EdgeRoutingContext } from "./flow/edgeRouting";
 import { LARGE_GRAPH_NODE_COUNT, RouteEngine } from "@/core/routing";
 import { SelectionContextMenu } from "./flow/components/SelectionContextMenu";
@@ -731,6 +732,7 @@ function MainFlow() {
             <EdgeRouteMonitor enabled={edgePathMode === "avoid"} revision={routeRevision} />
             <ViewportMonitor />
             <FarViewMonitor target={ref} />
+            <RelayoutMonitor />
             {canvasActive && <>
               <KeyListener targetRef={selfElem} allowCopy={allowCopy} />
               <NodeAddPanelController

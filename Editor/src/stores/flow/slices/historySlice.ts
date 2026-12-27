@@ -340,6 +340,8 @@ export const createHistorySlice: StateCreator<
     return {
       canUndo: state.historyIndex > 0,
       canRedo: state.historyIndex < state.historyStack.length - 1,
+      // 刚改过，还没记成一步。
+      isPending: saveTimeout !== null,
     };
   },
 });
