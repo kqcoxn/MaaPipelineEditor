@@ -6,6 +6,8 @@ export interface AnchorReferenceNodeInfo {
   filePath?: string;
   relativePath?: string;
   isCurrentFile: boolean;
+  /** 它把锚点设到哪个节点，清除时是空字符串；所在的文件没打开时读不到 */
+  target?: string;
 }
 
 interface ResolveAnchorReferencesOptions {

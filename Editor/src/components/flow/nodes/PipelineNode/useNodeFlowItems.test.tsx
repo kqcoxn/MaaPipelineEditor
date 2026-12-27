@@ -47,8 +47,8 @@ describe("useNodeFlowItems", () => {
   it("ignores layout changes and reacts to semantic edge or node changes", () => {
     const { result } = renderHook(() => useNodeFlowItems("source"));
     expect(result.current.nextItems).toEqual([
-      { label: "First", variant: "normal" },
-      { label: "Second", variant: "normal" },
+      { label: "First", variant: "normal", order: 1, isSelf: false },
+      { label: "Second", variant: "normal", order: 2, isSelf: false },
     ]);
     const initialResult = result.current;
 
@@ -67,7 +67,7 @@ describe("useNodeFlowItems", () => {
     act(() => {
       useFlowStore.getState().setNodeData("first", "data", "label", "Renamed");
     });
-    expect(result.current.nextItems[0]).toEqual({
+    expect(result.current.nextItems[0]).toMatchObject({
       label: "Renamed",
       variant: "normal",
     });
@@ -75,10 +75,26 @@ describe("useNodeFlowItems", () => {
     act(() => {
       useFlowStore.getState().setEdgeData("to-first", "anchor", true);
     });
-    expect(result.current.nextItems[0]).toEqual({
+    expect(result.current.nextItems[0]).toMatchObject({
       label: "Renamed",
       variant: "anchor",
     });
+  });
+
+  it("在连线面板里打开 JumpBack，和接在回跳端点上一样显示", () => {
+    const { result } = renderHook(() => useNodeFlowItems("source"));
+    act(() => useFlowStore.getState().setEdgeData("to-first", "jump_back", true));
+    expect(result.current.nextItems[0].variant).toBe("jumpback");
+  });
+
+  it("指向自己才算重试本步；同名的 Anchor 运行时会指到别处，不算", () => {
+    useFlowStore.getState().replace(
+      [createPipelineNode("source", { label: "Source" })],
+      [createEdge("retry", "source", 1), { ...createEdge("anchor", "source", 2), attributes: { anchor: true } }],
+      { isFitView: false, skipHistory: true },
+    );
+    const { result } = renderHook(() => useNodeFlowItems("source"));
+    expect(result.current.nextItems.map(({ isSelf }) => isSelf)).toEqual([true, false]);
   });
 
   it("pastes only internal edges and shows no empty next items after connecting", async () => {
@@ -104,8 +120,8 @@ describe("useNodeFlowItems", () => {
       });
     });
     expect(result.current.nextItems).toEqual([
-      { label: first.data.label, variant: "normal" },
-      { label: "Second", variant: "normal" },
+      { label: first.data.label, variant: "normal", order: 1, isSelf: false },
+      { label: "Second", variant: "normal", order: 2, isSelf: false },
     ]);
     expect(useFlowStore.getState().edges.every((edge) =>
       useFlowStore.getState().nodeById.has(edge.source) &&

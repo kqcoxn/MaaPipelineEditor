@@ -7,10 +7,12 @@ import type { PipelineNodeDataType } from "../../../../stores/flow";
 import { useConfigStore } from "@/stores/app/configStore";
 import IconFont from "../../../iconfonts";
 import { KVElem } from "../components/KVElem";
+import { NodeFlowSection } from "../components/NodeFlowSection";
 import { PipelineNodeHandles } from "../components/NodeHandles";
 import { NodeTemplateImages } from "../components/NodeTemplateImages";
 import { getRecognitionIcon, getActionIcon, getNodeTypeIcon } from "../utils";
 import { JsonHelper } from "../../../../utils/data/jsonHelper";
+import { breakable, fieldLabel } from "../../../../core/fieldDisplay";
 import { otherFieldSchema } from "../../../../core/fields/other/schema";
 import {
   mergeFieldSortConfig,
@@ -18,18 +20,8 @@ import {
 } from "../../../../core/sorting";
 import { useNodeFlowItems } from "./useNodeFlowItems";
 
-// focus 子项 key 到 displayName 的映射
-const focusDisplayNameMap: Record<string, string> = (() => {
-  const map: Record<string, string> = {};
-  if (otherFieldSchema.focus.params) {
-    for (const param of otherFieldSchema.focus.params) {
-      if (param.displayName) {
-        map[param.key] = param.displayName;
-      }
-    }
-  }
-  return map;
-})();
+/** focus 里各个触发时机的缩写。 */
+const focusDisplayNameMap = new Map(otherFieldSchema.focus.params?.map(({ key, displayName }) => [key, displayName || key]));
 
 /**现代风格Pipeline节点内容 */
 export const ModernContent = memo(
@@ -86,7 +78,7 @@ export const ModernContent = memo(
         } else if (typeof focus === "object" && focus !== null) {
           // 使用 displayName 缩写
           focusItems = Object.keys(focus).map((subKey) => ({
-            key: focusDisplayNameMap[subKey] || subKey,
+            key: focusDisplayNameMap.get(subKey) ?? subKey,
             value: focus[subKey],
           }));
           delete others.focus;
@@ -174,7 +166,7 @@ export const ModernContent = memo(
               />
             </span>
           </div>
-          <div className={style.headerTitle}>{data.label}</div>
+          <div className={style.headerTitle}>{breakable(data.label, 14)}</div>
           <div className={style.headerRight}>
             <div className={style.moreBtn}>
               <IconFont name="icon-gengduo" size={14} />
@@ -201,6 +193,7 @@ export const ModernContent = memo(
                   <KVElem
                     key={key}
                     paramKey={key}
+                    label={fieldLabel(key)}
                     value={data.recognition.param[key]}
                   />
                 ))}
@@ -227,6 +220,7 @@ export const ModernContent = memo(
                   <KVElem
                     key={key}
                     paramKey={key}
+                    label={fieldLabel(key)}
                     value={data.action.param[key]}
                   />
                 ))}
@@ -255,6 +249,7 @@ export const ModernContent = memo(
                   <KVElem
                     key={item.key}
                     paramKey={item.key}
+                    field="focus"
                     value={item.value}
                   />
                 ))}
@@ -267,27 +262,8 @@ export const ModernContent = memo(
         </div>
 
         {/* 流程连接区域 */}
-        {showNodeFlowSection && (nextItems.length > 0 || errorItems.length > 0) && (
-          <div className={style.flowSection}>
-            {nextItems.length > 0 && (
-              <div className={style.flowRow}>
-                <span className={`${style.flowTag} ${style.flowTagNext}`}>next</span>
-                <span className={style.flowArrow}>→</span>
-                {nextItems.map((item, i) => (
-                  <span key={i} className={`${style.flowTag} ${style.flowTagTarget} ${style[`flowTarget-${item.variant}`]}`}>{item.label}</span>
-                ))}
-              </div>
-            )}
-            {errorItems.length > 0 && (
-              <div className={style.flowRow}>
-                <span className={`${style.flowTag} ${style.flowTagError}`}>on_error</span>
-                <span className={style.flowArrow}>→</span>
-                {errorItems.map((item, i) => (
-                  <span key={i} className={`${style.flowTag} ${style.flowTagTarget} ${style[`flowTarget-${item.variant}`]}`}>{item.label}</span>
-                ))}
-              </div>
-            )}
-          </div>
+        {showNodeFlowSection && (
+          <NodeFlowSection nextItems={nextItems} errorItems={errorItems} />
         )}
 
         {/* 模板图片区域 */}

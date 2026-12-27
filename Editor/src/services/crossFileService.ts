@@ -12,6 +12,7 @@ import {
 } from "../stores/flow";
 import { localServer } from "./server";
 import { NodeTypeEnum } from "../components/flow/nodes/constants";
+import { anchorTarget } from "../core/fieldDisplay";
 import { getFullNodeName } from "../utils/node/nodeNameHelper";
 import {
   filterLocalFilesByFolderFilter,
@@ -647,6 +648,7 @@ class CrossFileService {
     relativePath: string;
     isCurrentFile: boolean;
     isLoaded: boolean;
+    target?: string;
   }> {
     const result: Array<{
       id: string;
@@ -655,6 +657,7 @@ class CrossFileService {
       relativePath: string;
       isCurrentFile: boolean;
       isLoaded: boolean;
+      target?: string;
     }> = [];
 
     const currentFile = useFileStore.getState().currentFile;
@@ -684,6 +687,7 @@ class CrossFileService {
             relativePath,
             isCurrentFile: false,
             isLoaded: true,
+            target: anchorTarget(anchorValue, anchorName, node.data.label),
           });
         }
       }

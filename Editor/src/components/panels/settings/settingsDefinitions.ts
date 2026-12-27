@@ -309,7 +309,7 @@ export const settingsDefinitions: ConfigItemDef[] = [
     section: "显示内容",
     label: "显示后续目标节点",
     tipTitle: "显示后续目标节点",
-    tipContent: "开启时，节点底部会显示 next 和 on_error 的目标节点。",
+    tipContent: "开启时，节点底部会按识别先后列出 next 和 on_error 的全部去向，序号和颜色与连线一致。",
     type: "switch",
     checkedChildren: "显示",
     unCheckedChildren: "隐藏",
