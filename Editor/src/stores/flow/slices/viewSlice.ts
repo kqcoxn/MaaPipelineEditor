@@ -1,10 +1,11 @@
 import type { StateCreator } from "zustand";
 import type { ReactFlowInstance, Viewport } from "@xyflow/react";
 import type { FlowStore, FlowViewState } from "../types";
-import { cancelPendingFitView, validViewport } from "../utils/viewportUtils";
+import { cancelPendingFitView, resumeWholeFlow, validViewport } from "../utils/viewportUtils";
 
 export const createViewSlice: StateCreator<FlowStore, [], [], FlowViewState> = (
   set,
+  get,
 ) => ({
   // 初始状态
   instance: null,
@@ -34,5 +35,6 @@ export const createViewSlice: StateCreator<FlowStore, [], [], FlowViewState> = (
         ? state
         : { size: { width, height } },
     );
+    resumeWholeFlow(get);
   },
 });

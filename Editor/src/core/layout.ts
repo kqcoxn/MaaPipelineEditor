@@ -1,6 +1,9 @@
+import { isEqual } from "lodash";
 import { emitAchievementEvent } from "@/features/achievements/bus";
 import { message } from "@/utils/ui/antdAppApi";
-import { layoutGraph, type LayoutRequest } from "./groupLayout";
+import { layoutGraph, layoutWhole, type LayoutRequest } from "./groupLayout";
+import { withAllNodesRendered } from "./renderAllNodes";
+import { LARGE_GRAPH_NODE_COUNT } from "./routing";
 import { dimensions, fitGroup, growAncestors, layoutRoots, parentId, requireSameParent } from "./layoutGeometry";
 
 import { useFlowStore, type NodeType } from "../stores/flow";
@@ -16,6 +19,8 @@ export enum AlignmentEnum {
   Center,
   Middle,
 }
+
+const placeAndSize = (node: NodeType) => ({ id: node.id, ...dimensions(node) });
 
 export class LayoutHelper {
   private static requestId = 0;
@@ -44,8 +49,11 @@ export class LayoutHelper {
     };
     try {
       await runWithProcess("正在重排节点", async (update) => {
-        // 等待首轮测量有明确上限；每次读取最新快照，避免局部选择持有旧对象。
-        for (let attempt = 0; attempt < 20; attempt++) {
+        // 大图屏外的卡片没有渲染，记着的可能还是换风格、连上本地服务之前的尺寸，先全部重新量一遍。
+        if (initial.nodes.length > LARGE_GRAPH_NODE_COUNT) await withAllNodesRendered(async () => undefined);
+        // 等待首轮测量有明确上限，节点多时相应延长；每次读取最新快照，避免局部选择持有旧对象。
+        const attempts = Math.max(20, initial.nodes.length / 25);
+        for (let attempt = 0; attempt < attempts; attempt++) {
           const current = useFlowStore.getState();
           if (changedWhileMeasuring() || token !== LayoutHelper.requestId) return;
           if (current.nodes.every((node) => node.measured?.width && node.measured?.height)) break;
@@ -55,7 +63,10 @@ export class LayoutHelper {
         const snapshot = useFlowStore.getState();
         if (changedWhileMeasuring() || token !== LayoutHelper.requestId) return;
         update({ detail: "正在按分组计算布局", progress: 46 });
-        const nodes = await layoutGraph(snapshot.nodes, snapshot.edges, request);
+        // 只重排选中的部分时不增减节点。
+        const { nodes, edges } = request.ids
+          ? { nodes: await layoutGraph(snapshot.nodes, snapshot.edges, request), edges: snapshot.edges }
+          : await layoutWhole(snapshot.nodes, snapshot.edges);
         const current = useFlowStore.getState();
         if (token !== LayoutHelper.requestId) return;
         if (current.nodes !== snapshot.nodes || current.edges !== snapshot.edges) {
@@ -63,8 +74,10 @@ export class LayoutHelper {
           return;
         }
         if (nodes === snapshot.nodes) return;
+        // 自动触发的重排什么都没挪动时，不用多记一步操作。
+        if (!fitView && isEqual(nodes.map(placeAndSize), snapshot.nodes.map(placeAndSize))) return;
         update({ detail: "正在应用新布局", progress: 84 });
-        current.replace(nodes, snapshot.edges, { isFitView: fitView && !request.ids, skipHistory: true, preserveSelection: true });
+        current.replace(nodes, edges, { isFitView: fitView && !request.ids, skipHistory: true, preserveSelection: true });
         current.saveHistory(0, { category: "graph", action: "update", description: "自动布局" });
         if (userInitiated && nodes.length >= 3) emitAchievementEvent("achievement:layout_completed");
       });

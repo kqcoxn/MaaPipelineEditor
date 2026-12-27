@@ -1,3 +1,4 @@
+import { sortBy } from "lodash";
 import { notification } from "@/utils/ui/antdAppApi";
 
 import { useFlowStore, findNodeLabelById } from "../../stores/flow";
@@ -34,6 +35,9 @@ import {
 } from "./nodeParser";
 import { normalizeViewport } from "../../stores/flow/utils/viewportUtils";
 import { splitPipelineAndConfig } from "./configSplitter";
+import { collectReplicas, usageOf } from "./edgeRerouter";
+import { replicaKeyOf } from "../splitReferences";
+import { parentId } from "../layoutGeometry";
 import { isMpeField } from "../sorting";
 import { serializeNodePosition } from "../../stores/flow/utils/coordinateUtils";
 
@@ -95,16 +99,27 @@ export function flowToPipeline(datas?: FlowToOptions): PipelineObjType {
     const prefix = config.prefix ? config.prefix + "_" : "";
     const pipelineObj: PipelineObjType = {};
 
-    // 视觉副本：同 label 的 External / Anchor 主副本写入 entry（保持向后兼容），
-    // 第二个起的副本位置追加到该 entry 的 $__mpe_code.extra_positions 数组中。
-    const externalEntryByKey = new Map<
-      string,
-      { mpeCode: Record<string, any> }
-    >();
-    const anchorEntryByKey = new Map<
-      string,
-      { mpeCode: Record<string, any> }
-    >();
+    // 视觉副本：同 label 的 External / Anchor 第一份写入 entry（保持向后兼容），
+    // 其余位置依次写到 $__mpe_code.extra_positions，再写明谁连着第几份。
+    const replicasOf = collectReplicas(sortedNodes);
+    const exportReference = (
+      node: NodeType,
+      key: string,
+      parse: (node: PipelineNodeType, allNodes: NodeType[]) => any,
+    ) => {
+      if (pipelineObj[key]) return;
+      // 分组只记组内卡片的名字，同名的认最后一份，所以放在分组里的写在最后。
+      const replicas = sortBy(replicasOf.get(replicaKeyOf(node)) ?? [node], (replica) => Boolean(parentId(replica)));
+      const entry = parse(replicas[0] as PipelineNodeType, sortedNodes);
+      if (replicas.length > 1) {
+        entry[configMark].extra_positions = replicas.slice(1).map((replica) => {
+          const { x, y } = serializeNodePosition(replica, sortedNodes);
+          return { x: Math.round(x), y: Math.round(y) };
+        });
+        entry[configMark].used_by = usageOf(replicas, sortedNodes, edges);
+      }
+      pipelineObj[key] = entry;
+    };
 
     sortedNodes.forEach((node) => {
       switch (node.type) {
@@ -115,53 +130,14 @@ export function flowToPipeline(datas?: FlowToOptions): PipelineObjType {
             exportDefaultRecoAction,
           );
           break;
-        case NodeTypeEnum.External: {
+        case NodeTypeEnum.External:
           if (!shouldExportConfig) break;
-          const key = externalMarkPrefix + node.data.label + "_" + fileName;
-          const existing = externalEntryByKey.get(key);
-          if (existing) {
-            // 追加到 extra_positions
-            const pos = serializeNodePosition(node, sortedNodes);
-            existing.mpeCode.extra_positions ??= [];
-            existing.mpeCode.extra_positions.push({
-              x: Math.round(pos.x),
-              y: Math.round(pos.y),
-            });
-            break;
-          }
-          const entry = parseExternalNodeForExport(
-            node as PipelineNodeType,
-            sortedNodes,
-          );
-          pipelineObj[key] = entry;
-          externalEntryByKey.set(key, {
-            mpeCode: entry[configMark] as Record<string, any>,
-          });
+          exportReference(node, externalMarkPrefix + node.data.label + "_" + fileName, parseExternalNodeForExport);
           break;
-        }
-        case NodeTypeEnum.Anchor: {
+        case NodeTypeEnum.Anchor:
           if (!shouldExportConfig) break;
-          const key = anchorMarkPrefix + node.data.label + "_" + fileName;
-          const existing = anchorEntryByKey.get(key);
-          if (existing) {
-            const pos = serializeNodePosition(node, sortedNodes);
-            existing.mpeCode.extra_positions ??= [];
-            existing.mpeCode.extra_positions.push({
-              x: Math.round(pos.x),
-              y: Math.round(pos.y),
-            });
-            break;
-          }
-          const entry = parseAnchorNodeForExport(
-            node as PipelineNodeType,
-            sortedNodes,
-          );
-          pipelineObj[key] = entry;
-          anchorEntryByKey.set(key, {
-            mpeCode: entry[configMark] as Record<string, any>,
-          });
+          exportReference(node, anchorMarkPrefix + node.data.label + "_" + fileName, parseAnchorNodeForExport);
           break;
-        }
         case NodeTypeEnum.Sticker:
           if (!shouldExportConfig) break;
           pipelineObj[stickerMarkPrefix + node.data.label + "_" + fileName] =

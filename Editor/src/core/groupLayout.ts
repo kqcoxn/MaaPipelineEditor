@@ -1,49 +1,51 @@
-import ELK from "elkjs/lib/elk.bundled.js";
+import { edgeKindOf, isErrorKind } from "../components/flow/nodes/constants";
 import type { EdgeType, NodeType } from "../stores/flow/types";
-import { dimensions, fitGroup, GROUP_HEADER, GROUP_PADDING, growAncestors, isGroup, layoutRoots, parentId, requireSameParent } from "./layoutGeometry";
-
-const elk = new ELK();
-const options = {
-  "elk.algorithm": "layered",
-  "elk.direction": "RIGHT",
-  "elk.layered.spacing.nodeNodeBetweenLayers": "100",
-  "elk.spacing.nodeNode": "80",
-  "elk.layered.crossingMinimization.strategy": "LAYER_SWEEP",
-  "elk.layered.crossingMinimization.semiInteractiveCrossingMinimization": "true",
-  "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
-  "elk.layered.cycleBreaking.strategy": "GREEDY",
-  "elk.compaction.postCompaction.strategy": "LEFT_RIGHT_CONSTRAINT_LOCKING",
-  "elk.layered.selfLoopPlacement": "NORTH",
-};
+import { endpointOf, layoutFlow, portsOf, type Card, type FlowLink } from "./flowLayout";
+import { dimensions, fitGroup, GROUP_HEADER, GROUP_PADDING, growAncestors, isGroup, layoutRoots, parentId, requireSameParent, selfAndAncestors } from "./layoutGeometry";
+import { mergeReferences } from "./mergeReferences";
+import { splitReferences } from "./splitReferences";
 
 /** 仅供布局使用的连线投影，不更改业务连线端点。 */
-export function projectLayoutEdges(nodes: NodeType[], edges: EdgeType[], roots: NodeType[]) {
+export function projectLayoutEdges(nodes: NodeType[], edges: EdgeType[], roots: NodeType[]): FlowLink[] {
   const lookup = new Map(nodes.map((node) => [node.id, node]));
-  const ids = new Set(roots.map((node) => node.id));
-  const owner = (id: string): string | undefined => {
-    const visited = new Set<string>();
-    while (!visited.has(id)) {
-      if (ids.has(id)) return id;
-      visited.add(id);
-      const node = lookup.get(id);
-      const parent = node && parentId(node);
-      if (!parent) return;
-      id = parent;
-    }
+  const rootIds = new Set(roots.map(({ id }) => id));
+  /** 参与这次排版的是节点自己，还是它外面的哪一层分组。 */
+  const rootOf = (id: string) => {
+    const node = lookup.get(id);
+    return node && selfAndAncestors(node, lookup).find((item) => rootIds.has(item.id))?.id;
   };
   const seen = new Set<string>();
   return edges.flatMap((edge) => {
-    const source = owner(edge.source);
-    const target = owner(edge.target);
-    const key = JSON.stringify([source, target]);
-    if (!source || !target || source === target || seen.has(key)) return [];
+    const [source, target] = [rootOf(edge.source), rootOf(edge.target)];
+    if (!source || !target || source === target) return [];
+    const from = endpointOf(source, edge.source, edge.sourceHandle);
+    const to = endpointOf(target, edge.target, edge.targetHandle);
+    const key = JSON.stringify([from, to]);
+    if (seen.has(key)) return [];
     seen.add(key);
-    return [{ id: edge.id, sources: [source], targets: [target] }];
+    const kind = edgeKindOf(edge);
+    return [{
+      id: edge.id, source, target, from, to, kind,
+      // 出错分支排在正常去向后面。
+      order: (edge.label ?? 0) + (isErrorKind(kind) ? 1e6 : 0),
+      main: kind === "next",
+    }];
   });
 }
 
-export interface LayoutRequest { ids?: string[] }
+/** ids 只排选中的；drawnEdges 是图上要画的全部连线，有的只画不参与排时才给。 */
+export interface LayoutRequest { ids?: string[]; drawnEdges?: EdgeType[] }
 
+/** 重排整张图：引用在每个来源旁边各放一份，排出来挨在一起的合成一张，再排一次。 */
+export async function layoutWhole(original: NodeType[], originalEdges: EdgeType[]): Promise<{ nodes: NodeType[]; edges: EdgeType[] }> {
+  const split = splitReferences(original, originalEdges);
+  const nodes = await layoutGraph(split.nodes, split.edges);
+  const merged = mergeReferences(nodes, split.edges);
+  if (!merged) return { nodes, edges: split.edges };
+  return { nodes: await layoutGraph(merged.nodes, merged.ownEdges, { drawnEdges: merged.edges }), edges: merged.edges };
+}
+
+/** 只挪位置，不增减卡片。 */
 export async function layoutGraph(original: NodeType[], edges: EdgeType[], request: LayoutRequest = {}): Promise<NodeType[]> {
   let nodes = original;
   const roots = layoutRoots(nodes, request.ids);
@@ -56,22 +58,20 @@ export async function layoutGraph(original: NodeType[], edges: EdgeType[], reque
     const targets = nodes.filter((node) => selected.has(node.id));
     if (!targets.length) return;
     const scope = parentId(targets[0]);
-    const result = await elk.layout({
-      id: "root", layoutOptions: options,
-      children: targets.map((node) => ({ id: node.id, width: dimensions(node).width, height: dimensions(node).height })),
-      edges: projectLayoutEdges(nodes, edges, targets),
+    const targetCards = targets.map((node): Card => {
+      const { width, height } = dimensions(node);
+      return { id: node.id, x: 0, y: 0, width, height, ports: portsOf(node, nodes) };
     });
-    const children = result.children ?? [];
-    if (!children.length) return;
-    const minX = Math.min(...children.map((node) => node.x ?? 0));
-    const minY = Math.min(...children.map((node) => node.y ?? 0));
+    const { cards, width, height } = await layoutFlow(
+      targetCards,
+      projectLayoutEdges(nodes, edges, targets),
+      projectLayoutEdges(nodes, request.drawnEdges ?? edges, targets),
+    );
     const originX = insideGroup ? GROUP_PADDING : Math.max(scope ? GROUP_PADDING : -Infinity, Math.min(...targets.map((node) => node.position.x)));
     let originY = insideGroup ? GROUP_PADDING + GROUP_HEADER : Math.max(scope ? GROUP_PADDING + GROUP_HEADER : -Infinity, Math.min(...targets.map((node) => node.position.y)));
 
     // 局部结果作为整体避让未选中的同层节点，不移动未选节点。
     const obstacles = nodes.filter((node) => parentId(node) === scope && !selected.has(node.id));
-    const width = Math.max(...children.map((node) => (node.x ?? 0) + (node.width ?? 0))) - minX;
-    const height = Math.max(...children.map((node) => (node.y ?? 0) + (node.height ?? 0))) - minY;
     for (let i = 0; i <= obstacles.length; i++) {
       const collisions = obstacles.filter((node) => {
         const size = dimensions(node);
@@ -81,7 +81,7 @@ export async function layoutGraph(original: NodeType[], edges: EdgeType[], reque
       if (!collisions.length) break;
       originY = Math.max(...collisions.map((node) => node.position.y + dimensions(node).height + 40));
     }
-    const positions = new Map(children.map((node) => [node.id, { x: (node.x ?? 0) - minX + originX, y: (node.y ?? 0) - minY + originY }]));
+    const positions = new Map(cards.map(({ id, x, y }) => [id, { x: x + originX, y: y + originY }]));
     nodes = nodes.map((node) => positions.has(node.id) ? { ...node, position: positions.get(node.id)! } : node);
     if (insideGroup) nodes = fitGroup(nodes, insideGroup);
     nodes = growAncestors(nodes, ids);
