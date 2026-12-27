@@ -20,6 +20,7 @@ import { useLocalFileStore } from "@/stores/project/localFileStore";
 import { anchorTarget, breakable, nameText } from "@/core/fieldDisplay";
 import { NodeTypeEnum } from "./constants";
 import { ReferenceNodeHandles } from "./components/NodeHandles";
+import { FarTitle } from "../FarView";
 import { crossFileService } from "../../../services/crossFileService";
 import { isEmbedEnvironment } from "../../../utils/embedBridge";
 import { useEmbedStore } from "../../../stores/embed/embedStore";
@@ -101,6 +102,7 @@ const ANodeContent = memo(
             → {targets.join(" / ")}{isPartial && " 等"}
           </div>
         )}
+        <FarTitle name={nameText(data.label)} />
         <ReferenceNodeHandles kind="anchor" direction={data.handleDirection} />
       </>
     );

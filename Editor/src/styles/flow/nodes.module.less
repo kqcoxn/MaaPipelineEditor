@@ -430,6 +430,37 @@
   }
 }
 
+// 画布缩得很小时盖住小字内容，只看节点名；卡片大小不变，连线不用重排
+.farTitle {
+  display: none;
+}
+
+:global([data-far-view="true"]:not([data-exporting])) .farTitle {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: inherit;
+  background-color: inherit;
+  font-weight: 600;
+  line-height: 1.12;
+  text-align: center;
+  overflow-wrap: anywhere;
+
+  // 全局样式给 div 定了字号
+  div {
+    font-size: inherit;
+    line-height: inherit;
+  }
+}
+
+.external-node .farTitle,
+.anchor-node .farTitle {
+  color: #fff;
+}
+
 .node-selected {
   box-shadow: 0 0 0 0.5px #1890ff, 0 4px 12px rgba(24, 144, 255, 0.15);
   border-color: rgba(#1890ff, 0.8);

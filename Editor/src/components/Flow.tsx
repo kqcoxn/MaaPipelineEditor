@@ -35,6 +35,7 @@ import { useClipboardStore } from "@/stores/flow/clipboardStore";
 import { nodeTypes } from "./flow/nodes";
 import { edgeKindOf, NodeTypeEnum } from "./flow/nodes/constants";
 import { edgeTypes } from "./flow/edges";
+import { FarViewMonitor } from "./flow/FarView";
 import { EdgeRouteMonitor, EdgeRoutingContext } from "./flow/edgeRouting";
 import { LARGE_GRAPH_NODE_COUNT, RouteEngine } from "@/core/routing";
 import { SelectionContextMenu } from "./flow/components/SelectionContextMenu";
@@ -729,6 +730,7 @@ function MainFlow() {
             <InstanceMonitor />
             <EdgeRouteMonitor enabled={edgePathMode === "avoid"} revision={routeRevision} />
             <ViewportMonitor />
+            <FarViewMonitor target={ref} />
             {canvasActive && <>
               <KeyListener targetRef={selfElem} allowCopy={allowCopy} />
               <NodeAddPanelController

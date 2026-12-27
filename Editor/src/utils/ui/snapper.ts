@@ -15,8 +15,8 @@ function downloadImage(dataUrl: string, filename: string = "pipeline.png") {
   a.click();
 }
 
-/** 图上看不见的元素：连线加宽的点击范围。跳过它们，大图导出快得多。 */
-const INVISIBLE = ".react-flow__edge-interaction";
+/** 图上看不见的元素：连线加宽的点击范围、画布缩小时才用的大字标题。跳过它们，大图导出快得多。 */
+const INVISIBLE = ".react-flow__edge-interaction, [data-far-title]";
 
 /** 图片里有哪些东西：导出全部，或者只导出选中的卡片（选中分组时连同组内的）和它们之间的线。 */
 function pickContent(selectedNodes: NodeType[], allNodes: NodeType[], allEdges: EdgeType[]) {

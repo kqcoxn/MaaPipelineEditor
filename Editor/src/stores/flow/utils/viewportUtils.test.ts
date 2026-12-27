@@ -44,7 +44,7 @@ describe("排版后先看整张图", () => {
   afterEach(() => vi.useRealTimers());
 
   it("放得下就整图都在画面里，小图不放大", () => {
-    const nodes = [card("a", -300, 40), card("b", 2000, 40), card("c", 1000, 800)];
+    const nodes = [card("a", -300, 40), card("b", 3000, 40), card("c", 1000, 1400)];
     const { zoom, onScreen } = show(nodes);
     expect(zoom).toBeLessThan(1);
     for (const { left, right, top, bottom } of nodes.map(onScreen)) {

@@ -15,6 +15,7 @@ import { useLocalFileStore, type LocalFileInfo } from "@/stores/project/localFil
 import { NodeTypeEnum } from "./constants";
 import { useNodeFocusState } from "../focusSelectors";
 import { ReferenceNodeHandles } from "./components/NodeHandles";
+import { FarTitle } from "../FarView";
 
 /** 每个节点名在哪些本地文件里定义过；文件列表变化后才重算，所有外部卡片共用。 */
 const filesByNode = memoize((files: LocalFileInfo[]) => {
@@ -62,6 +63,7 @@ const ENodeContent = memo(
           )}
         </div>
         {definedIn.text && <div className={style.whereTo} title={definedIn.paths}>{definedIn.text}</div>}
+        <FarTitle name={label} />
         <ReferenceNodeHandles kind="external" direction={data.handleDirection} />
       </>
     );

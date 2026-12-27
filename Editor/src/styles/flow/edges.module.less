@@ -55,6 +55,26 @@
   .side-line(@error-jumpback-color);
 }
 
+// 画布缩得很小时线也加粗，序号看不清就不显示
+:global([data-far-view="true"]:not([data-exporting])) {
+  .edge-next {
+    stroke-width: 6;
+  }
+
+  .edge-solid:not(.edge-next) {
+    stroke-width: 3;
+  }
+
+  .label {
+    display: none;
+  }
+}
+
+// 导出图片时立刻换回平时的粗细，不走过渡
+:global([data-exporting]) .edge {
+  transition: none;
+}
+
 .edge-emphasized {
   stroke-width: 3;
 }

@@ -40,10 +40,10 @@ export function normalizeViewport(
 
 /** 画布四边被工具栏盖住的宽度。 */
 const COVERED = { left: 80, top: 150, right: 30, bottom: 85 };
-/** 再小就看不清卡片上的字。 */
-const READABLE_ZOOM = 0.5;
+/** 再小连大字标题也看不清。 */
+const READABLE_ZOOM = 0.28;
 
-/** 打开文件或重新排版后先看整张图；放不下时停在还看得清的缩放，从流程入口看起。 */
+/** 打开文件或重新排版后先看整张图；放不下时停在还看得清节点名的缩放，从流程入口看起。 */
 export function showWholeFlow(getView: () => Pick<FlowStore, "instance" | "size" | "nodes" | "edges">) {
   cancelPendingFitView();
   fitTimer = setTimeout(() => {
