@@ -36,12 +36,14 @@ export function* routeEdgesInSteps(
   maxSpan: number,
 ): Generator<void, Map<string, RoutedEdge>> {
   const result = new Map<string, RoutedEdge>();
-  const visible: NettedRequest[] = [];
-  const bundles = findBundles(edges);
+  const active: RouteRequest[] = [];
   for (const edge of edges) {
     if (edgeSpan(edge) > maxSpan) result.set(edge.id, collapsedRoute(edge));
-    else visible.push(withNets(edge, bundles.get(edge.id)));
+    else active.push(edge);
   }
+  // 只对实际画完整线路的边算共用主干，避免其余来源收起后剩余单条边误隐藏序号。
+  const bundles = findBundles(active);
+  const visible: NettedRequest[] = active.map((edge) => withNets(edge, bundles.get(edge.id)));
   // 先排短线，长线随后沿已有主干走。
   visible.sort((a, b) => edgeSpan(a) - edgeSpan(b));
 

@@ -39,7 +39,8 @@ function pickContent(selectedNodes: NodeType[], allNodes: NodeType[], allEdges: 
 function boundsOf({ rects, edgeIds }: ReturnType<typeof pickContent>, viewport: HTMLElement) {
   const lines = [...viewport.querySelectorAll<SVGPathElement>("path.react-flow__edge-path")]
     .filter(({ id }) => edgeIds.has(id))
-    .map((path) => path.getBBox());
+    .map((path) => path.getBBox())
+    .filter((box) => box.width > 0 || box.height > 0);
   return rectAround([...rects, ...lines]);
 }
 

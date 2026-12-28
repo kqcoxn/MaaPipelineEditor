@@ -308,6 +308,23 @@ describe("走线引擎", () => {
     expect(engine.expand(far)).toBeNull();
   });
 
+  it("同组共用主干里其余来源超跨度收起后，仅剩的可见来源不标为共用主干", () => {
+    const near = box("near", 0, 200);
+    const far1 = box("far1", 4000, 0);
+    const far2 = box("far2", 4400, 400);
+    const targets = [box("t1", 400, 0), box("t2", 400, 200), box("t3", 400, 400)];
+    const nearEdges = targets.map((target) => edge(near, target));
+    const farEdges = [far1, far2].flatMap((source) => targets.map((target) => edge(source, target)));
+    const routes = routeEdges([near, far1, far2, ...targets], [...nearEdges, ...farEdges], 2500);
+    for (const item of nearEdges) {
+      expect(routes.get(item.id)?.collapsed).toBe(false);
+      expect(routes.get(item.id)?.isBundled).toBe(false);
+    }
+    for (const item of farEdges) {
+      expect(routes.get(item.id)?.collapsed).toBe(true);
+    }
+  });
+
   describe("一次算不完的图", () => {
     beforeEach(() => {
       vi.useFakeTimers();

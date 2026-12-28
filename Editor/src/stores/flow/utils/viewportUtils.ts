@@ -52,9 +52,15 @@ export function showWholeFlow(getView: () => Pick<FlowStore, "instance" | "size"
     isWaitingForCanvas = !instance || !size.width || !size.height;
     if (!instance || isWaitingForCanvas || !nodes.length) return;
     const bounds = instance.getNodesBounds(nodes);
-    const width = size.width - COVERED.left - COVERED.right;
-    const height = size.height - COVERED.top - COVERED.bottom;
-    const zoom = Math.max(READABLE_ZOOM, Math.min(1, width / bounds.width, height / bounds.height));
+    // 窄容器（如嵌入视图）下不再扣除完整工具栏边距，避免有效宽高变成 0 或负数。
+    const padX = size.width > COVERED.left + COVERED.right ? COVERED.left : 0;
+    const padY = size.height > COVERED.top + COVERED.bottom ? COVERED.top : 0;
+    const width = padX ? size.width - COVERED.left - COVERED.right : size.width;
+    const height = padY ? size.height - COVERED.top - COVERED.bottom : size.height;
+    const zoom = Math.max(
+      READABLE_ZOOM,
+      Math.min(1, width / Math.max(1, bounds.width), height / Math.max(1, bounds.height)),
+    );
     // 一个方向放得下就居中；放不下时横着从最左边、竖着从入口上方不远处看起。入口有几个时，取最左、最上面的。
     const [entry] = sortBy(entriesOf(nodes, edges).map((node) => instance.getNodesBounds([node])), ["x", "y"]);
     const spareX = Math.max(0, width - bounds.width * zoom) / 2;
@@ -62,8 +68,8 @@ export function showWholeFlow(getView: () => Pick<FlowStore, "instance" | "size"
     const top = spareY >= 0 || !entry ? bounds.y
       : Math.max(bounds.y, entry.y - (0.3 * height) / zoom);
     void instance.setViewport({
-      x: COVERED.left + spareX - bounds.x * zoom,
-      y: COVERED.top + Math.max(0, spareY) - top * zoom,
+      x: padX + spareX - bounds.x * zoom,
+      y: padY + Math.max(0, spareY) - top * zoom,
       zoom,
     }, { duration: 300 });
   }, 100);

@@ -74,4 +74,31 @@ describe("排版后先看整张图", () => {
     const nodes = [card("a", 5000, 5000), card("b", 5400, 5000)];
     expect(show(nodes, [], true)).toMatchObject({ zoom: show(nodes).zoom });
   });
+
+  it("窄容器或节点未测量时不会算出 NaN 或反向偏移", () => {
+    const nodes = [card("entry", 1200, 800), card("next", 1600, 1200)];
+    const edges = [{ id: "entry-next", source: "entry", target: "next" }] as EdgeType[];
+    for (const [canvasSize, bounds] of [
+      [{ width: 300, height: 200 }, { x: 1200, y: 800, width: 600, height: 600 }],
+      [{ width: 110, height: 235 }, { x: 1200, y: 800, width: 0, height: 0 }],
+    ] as const) {
+      let viewport: Viewport | undefined;
+      const instance = {
+        getNodesBounds: (list: NodeType[]) =>
+          list.length === 1 ? { x: list[0].position.x, y: list[0].position.y, width: 200, height: 200 } : bounds,
+        setViewport: (next: Viewport) => { viewport = next; return Promise.resolve(true); },
+      } as unknown as ReactFlowInstance;
+      showWholeFlow(() => ({ instance, size: canvasSize, nodes, edges }));
+      vi.runAllTimers();
+      expect(viewport).toBeDefined();
+      expect(Number.isFinite(viewport!.x)).toBe(true);
+      expect(Number.isFinite(viewport!.y)).toBe(true);
+      expect(Number.isFinite(viewport!.zoom)).toBe(true);
+      expect(viewport!.zoom).toBeGreaterThanOrEqual(0.5);
+      // 入口顶部应落在窄容器可见区域内，不反向推到顶栏外
+      const entryTop = nodes[0].position.y * viewport!.zoom + viewport!.y;
+      expect(entryTop).toBeGreaterThanOrEqual(0);
+      expect(entryTop).toBeLessThan(canvasSize.height);
+    }
+  });
 });
