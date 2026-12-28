@@ -42,12 +42,16 @@ const ANodeContent = memo(
     onNavigateToNode,
     canNavigateReferences,
     replicaCount,
+    width,
+    height,
   }: {
     data: AnchorNodeDataType;
     referenceNodes?: AnchorReferenceNodeInfo[];
     onNavigateToNode?: (node: AnchorReferenceNodeInfo) => void;
     canNavigateReferences: boolean;
     replicaCount: number;
+    width?: number;
+    height?: number;
   }) => {
     const [popoverOpen, setPopoverOpen] = useState(false);
     const targets = uniq(referenceNodes?.flatMap(({ target }) => target || []));
@@ -102,7 +106,7 @@ const ANodeContent = memo(
             → {targets.join(" / ")}{isPartial && " 等"}
           </div>
         )}
-        <FarTitle name={nameText(data.label)} />
+        <FarTitle name={nameText(data.label)} width={width} height={height} />
         <ReferenceNodeHandles kind="anchor" direction={data.handleDirection} />
       </>
     );
@@ -235,6 +239,8 @@ export function AnchorNode(props: NodeProps<AnchorNodeData>) {
         onNavigateToNode={handleNavigateToNode}
         canNavigateReferences={!isEmbed}
         replicaCount={replicaCount}
+        width={props.width}
+        height={props.height}
       />
     </div>
   );
@@ -245,7 +251,9 @@ export const AnchorNodeMemo = memo(AnchorNode, (prev, next) => {
   if (
     prev.id !== next.id ||
     prev.selected !== next.selected ||
-    prev.dragging !== next.dragging
+    prev.dragging !== next.dragging ||
+    prev.width !== next.width ||
+    prev.height !== next.height
   ) {
     return false;
   }

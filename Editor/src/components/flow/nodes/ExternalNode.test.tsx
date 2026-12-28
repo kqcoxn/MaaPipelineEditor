@@ -49,3 +49,18 @@ it("脚本里名字没写成文字时照样显示，不会让页面崩掉", () =
   show(123 as unknown as string);
   expect(screen.getAllByText("123").length).toBeGreaterThan(0);
 });
+
+it("远景标题按卡片实际宽高算字号，极窄宽度下回退最小字号", () => {
+  const node = createExternalNode("external", { label: "ReturnMain" });
+  useFlowStore.getState().replace([node], [], { isFitView: false, skipHistory: true });
+  const baseProps = { id: node.id, data: node.data, selected: false } as ComponentProps<typeof ExternalNode>;
+
+  const { container: tall } = render(<ReactFlowProvider><ExternalNode {...baseProps} width={280} height={140} /></ReactFlowProvider>);
+  const tallSize = Number.parseFloat((tall.querySelector("[data-far-title]") as HTMLElement).style.fontSize);
+
+  const { container: tiny } = render(<ReactFlowProvider><ExternalNode {...baseProps} width={4} height={60} /></ReactFlowProvider>);
+  const tinySize = Number.parseFloat((tiny.querySelector("[data-far-title]") as HTMLElement).style.fontSize);
+
+  expect(tallSize).toBeGreaterThan(28);
+  expect(tinySize).toBe(16);
+});

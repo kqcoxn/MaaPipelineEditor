@@ -256,6 +256,7 @@ function MainFlow() {
   const canvasActive = useWorkspaceStore(s => s.view === "canvas") || isEmbed;
   const readOnly = !canvasActive || (isEmbed && isCapAllowed("readOnly"));
   const allowCopy = !isEmbed || isCapAllowed("allowCopy");
+  const allowAutoLayout = !isEmbed || isCapAllowed("allowAutoLayout");
 
   const selfElem = useRef<HTMLDivElement>(null);
   const pendingConnectionRef = useRef<OnConnectStartParams | null>(null);
@@ -732,7 +733,7 @@ function MainFlow() {
             <EdgeRouteMonitor enabled={edgePathMode === "avoid"} revision={routeRevision} />
             <ViewportMonitor />
             <FarViewMonitor target={ref} />
-            <RelayoutMonitor />
+            {canvasActive && !readOnly && allowAutoLayout && <RelayoutMonitor />}
             {canvasActive && <>
               <KeyListener targetRef={selfElem} allowCopy={allowCopy} />
               <NodeAddPanelController

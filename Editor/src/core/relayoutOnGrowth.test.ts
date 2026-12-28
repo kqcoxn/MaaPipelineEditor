@@ -2,6 +2,8 @@ import type { ReactFlowInstance, Viewport } from "@xyflow/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { useFlowStore, type EdgeType, type NodeType } from "@/stores/flow";
+import { fileSignature, hasUnsavedContent } from "@/stores/project/fileDirtyState";
+import { useFileStore } from "@/stores/project/fileStore";
 import { NodeTypeEnum } from "@/components/flow/nodes/constants";
 import { layoutGraph } from "./groupLayout";
 import { relayoutOnGrowth } from "./relayoutOnGrowth";
@@ -68,6 +70,30 @@ describe("连上本地服务后卡片变高", () => {
     await connect();
     expect(positions()).toEqual(placed);
     expect(useFlowStore.getState().getHistoryState().canRedo).toBe(true);
+  });
+
+  it("原本干净的已保存文件自动重排后不标成未保存；原本未保存的保持未保存", async () => {
+    const { nodes: before, edges: currentEdges } = useFlowStore.getState();
+    const baseFile = useFileStore.getState().currentFile;
+    const cleanSig = fileSignature({ ...baseFile, nodes: before, edges: currentEdges });
+    useFileStore.setState({
+      currentFile: { ...baseFile, nodes: before, edges: currentEdges, config: { ...baseFile.config, savedContentSignature: cleanSig } },
+    });
+    await connect();
+    expect(covered()).toBe(false);
+    const afterClean = useFlowStore.getState();
+    expect(hasUnsavedContent({ ...useFileStore.getState().currentFile, nodes: afterClean.nodes, edges: afterClean.edges })).toBe(false);
+
+    // 重新准备一份已有未保存改动的图，重排后仍保持未保存。
+    const fresh = await layoutGraph(nodes, edges);
+    show(fresh);
+    useFlowStore.getState().initHistory([], []);
+    useFileStore.setState({
+      currentFile: { ...baseFile, nodes: fresh, edges, config: { ...baseFile.config, savedContentSignature: "stale-sig" } },
+    });
+    await connect();
+    const afterDirty = useFlowStore.getState();
+    expect(hasUnsavedContent({ ...useFileStore.getState().currentFile, nodes: afterDirty.nodes, edges: afterDirty.edges })).toBe(true);
   });
 
   it("正在看分组里的卡片时，它留在屏幕上原来的地方", async () => {

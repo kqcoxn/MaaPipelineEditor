@@ -1,6 +1,8 @@
 import { useFlowStore } from "../stores/flow";
 import { getNodeAbsolutePosition } from "../stores/flow/utils/coordinateUtils";
 import { followNode, nodeNearCenter } from "../stores/flow/utils/viewportUtils";
+import { fileSignature, hasUnsavedContent } from "../stores/project/fileDirtyState";
+import { useFileStore } from "../stores/project/fileStore";
 import { layoutWhole } from "./groupLayout";
 import { LayoutHelper } from "./layout";
 import { dimensions } from "./layoutGeometry";
@@ -45,11 +47,31 @@ export async function relayoutOnGrowth(signal: AbortSignal): Promise<void> {
   });
   if (!isUntouched) return;
 
+  // 仅因连上本地服务自动避让重叠时，不把原本干净已保存的文件标成未保存。
+  const { currentFile } = useFileStore.getState();
+  const wasClean =
+    Boolean(currentFile.config.savedContentSignature) &&
+    !hasUnsavedContent({ ...currentFile, nodes, edges: useFlowStore.getState().edges });
+
   // 正在看的那张卡片留在屏幕上原来的地方。
   const view = instance?.getViewport();
   const watched = view && nodeNearCenter(nodes, view, size);
   const from = watched && placeOf(watched.id);
   await LayoutHelper.auto(false, false);
+  const after = useFlowStore.getState();
+  const latestFile = useFileStore.getState().currentFile;
+  if (
+    wasClean &&
+    !signal.aborted &&
+    latestFile.fileName === currentFile.fileName &&
+    after.topologyRevision === topologyRevision + 1 &&
+    after.nodes !== nodes
+  ) {
+    useFileStore.getState().setFileConfig(
+      "savedContentSignature",
+      fileSignature({ ...latestFile, nodes: after.nodes, edges: after.edges }),
+    );
+  }
   const to = watched && placeOf(watched.id);
   if (view && from && to && !signal.aborted) void instance?.setViewport(followNode(view, from, to));
 }

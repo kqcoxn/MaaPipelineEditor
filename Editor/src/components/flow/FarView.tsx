@@ -32,6 +32,7 @@ function titleSize(name: string, width: number, height: number): number {
   const units = unitsOf(name).map(widthOf);
   for (let size = FONT.max; size > FONT.min; size -= 2) {
     const room = (width - 6) / size;
+    if (room <= 0) continue;
     if (size > FONT.splitWord && Math.max(...units) > room) continue;
     let lines = 1;
     let used = 0;

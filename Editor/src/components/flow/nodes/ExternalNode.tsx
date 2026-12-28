@@ -43,9 +43,13 @@ const ENodeContent = memo(
   ({
     data,
     replicaCount,
+    width,
+    height,
   }: {
     data: ExternalNodeDataType;
     replicaCount: number;
+    width?: number;
+    height?: number;
   }) => {
     const label = nameText(data.label);
     const definedIn = useDefinedIn(label);
@@ -63,7 +67,7 @@ const ENodeContent = memo(
           )}
         </div>
         {definedIn.text && <div className={style.whereTo} title={definedIn.paths}>{definedIn.text}</div>}
-        <FarTitle name={label} />
+        <FarTitle name={label} width={width} height={height} />
         <ReferenceNodeHandles kind="external" direction={data.handleDirection} />
       </>
     );
@@ -108,7 +112,12 @@ export function ExternalNode(props: NodeProps<ExternalNodeData>) {
 
   return (
     <div className={nodeClass} style={opacityStyle}>
-      <ENodeContent data={props.data} replicaCount={replicaCount} />
+      <ENodeContent
+        data={props.data}
+        replicaCount={replicaCount}
+        width={props.width}
+        height={props.height}
+      />
     </div>
   );
 }
@@ -118,7 +127,9 @@ export const ExternalNodeMemo = memo(ExternalNode, (prev, next) => {
   if (
     prev.id !== next.id ||
     prev.selected !== next.selected ||
-    prev.dragging !== next.dragging
+    prev.dragging !== next.dragging ||
+    prev.width !== next.width ||
+    prev.height !== next.height
   ) {
     return false;
   }
