@@ -1,56 +1,56 @@
-import { memo, useMemo, useEffect } from "react";
+import { memo, useEffect } from "react";
 import {
   Handle,
   Position,
+  useStoreApi,
   useUpdateNodeInternals,
   useNodeId,
 } from "@xyflow/react";
 import classNames from "classnames";
+import { upperFirst } from "lodash";
 
 import style from "../../../../styles/flow/nodes.module.less";
-import { SourceHandleTypeEnum, TargetHandleTypeEnum } from "../constants";
+import { handlePositionsOf, SourceHandleTypeEnum, TargetHandleTypeEnum } from "../constants";
 import type { HandleDirection } from "../constants";
-import { DEFAULT_HANDLE_DIRECTION } from "../constants";
 
-/**获取 Handle 位置配置 */
-function getHandlePositions(direction: HandleDirection): {
-  targetPosition: Position;
-  sourcePosition: Position;
-  isVertical: boolean;
-} {
-  switch (direction) {
-    case "left-right":
-      return {
-        targetPosition: Position.Left,
-        sourcePosition: Position.Right,
-        isVertical: false,
-      };
-    case "right-left":
-      return {
-        targetPosition: Position.Right,
-        sourcePosition: Position.Left,
-        isVertical: false,
-      };
-    case "top-bottom":
-      return {
-        targetPosition: Position.Top,
-        sourcePosition: Position.Bottom,
-        isVertical: true,
-      };
-    case "bottom-top":
-      return {
-        targetPosition: Position.Bottom,
-        sourcePosition: Position.Top,
-        isVertical: true,
-      };
-    default:
-      return {
-        targetPosition: Position.Left,
-        sourcePosition: Position.Right,
-        isVertical: false,
-      };
-  }
+/**
+ * 入口、出口各在哪一边；换到另一侧后通知 React Flow 重新量取位置。
+ * 节点首次出现时由 React Flow 统一测量，不在这里处理：逐个通知会让大图每个节点都触发一次整图更新。
+ */
+function useHandlePositions(direction?: HandleDirection) {
+  const { target, source } = handlePositionsOf(direction);
+  const nodeId = useNodeId();
+  const store = useStoreApi();
+  const updateNodeInternals = useUpdateNodeInternals();
+
+  useEffect(() => {
+    if (!nodeId) return;
+    // 与已量取的位置比较：节点移出视口期间换了方向，回来时也能发现。
+    const measured = store.getState().nodeLookup.get(nodeId)?.internals.handleBounds?.target?.[0];
+    if (!measured || measured.position === target) return;
+    // 确保更新生效
+    updateNodeInternals(nodeId);
+    const timer1 = setTimeout(() => updateNodeInternals(nodeId), 0);
+    const timer2 = setTimeout(() => updateNodeInternals(nodeId), 50);
+    return () => {
+      clearTimeout(timer1);
+      clearTimeout(timer2);
+    };
+  }, [target, nodeId, store, updateNodeInternals]);
+
+  return { target, source, isVertical: target === Position.Top || target === Position.Bottom };
 }
+
+/** 端点的样式：极简风格、上下方向各有一套，名字前面加 minimal、后面加 Vertical。 */
+const styleOf = (name: string, isVertical: boolean, minimal = false) =>
+  style[`${minimal ? `minimal${upperFirst(name)}` : name}${isVertical ? "Vertical" : ""}`];
+
+const PIPELINE_HANDLES = [
+  { id: TargetHandleTypeEnum.Target, type: "target", name: "target" },
+  { id: TargetHandleTypeEnum.JumpBack, type: "target", name: "targetJumpback" },
+  { id: SourceHandleTypeEnum.Next, type: "source", name: "next" },
+  { id: SourceHandleTypeEnum.Error, type: "source", name: "error" },
+] as const;
 
 interface PipelineNodeHandlesProps {
   direction?: HandleDirection;
@@ -60,217 +60,45 @@ interface PipelineNodeHandlesProps {
 
 /**Pipeline 节点端点组件 */
 export const PipelineNodeHandles = memo<PipelineNodeHandlesProps>(
-  ({ direction = DEFAULT_HANDLE_DIRECTION, minimal = false }) => {
-    const nodeId = useNodeId();
-    const updateNodeInternals = useUpdateNodeInternals();
+  ({ direction, minimal = false }) => {
+    const { target, source, isVertical } = useHandlePositions(direction);
 
-    const { targetPosition, sourcePosition, isVertical } = useMemo(
-      () => getHandlePositions(direction),
-      [direction],
-    );
-
-    // 方向改变
-    useEffect(() => {
-      if (nodeId) {
-        // 确保更新生效
-        updateNodeInternals(nodeId);
-        const timer1 = setTimeout(() => updateNodeInternals(nodeId), 0);
-        const timer2 = setTimeout(() => updateNodeInternals(nodeId), 50);
-        return () => {
-          clearTimeout(timer1);
-          clearTimeout(timer2);
-        };
-      }
-    }, [direction, nodeId, updateNodeInternals]);
-
-    // 根据方向和风格选择样式类
-    const handleClass = minimal
-      ? isVertical
-        ? style.minimalHandleVertical
-        : style.minimalHandle
-      : isVertical
-        ? style.handleVertical
-        : style.handle;
-
-    const targetClass = minimal
-      ? isVertical
-        ? style.minimalTargetVertical
-        : style.minimalTarget
-      : isVertical
-        ? style.targetVertical
-        : style.target;
-
-    const targetJumpbackClass = minimal
-      ? isVertical
-        ? style.minimalTargetJumpbackVertical
-        : style.minimalTargetJumpback
-      : isVertical
-        ? style.targetJumpbackVertical
-        : style.targetJumpback;
-
-    const nextClass = minimal
-      ? isVertical
-        ? style.minimalNextVertical
-        : style.minimalNext
-      : isVertical
-        ? style.nextVertical
-        : style.next;
-
-    const errorClass = minimal
-      ? isVertical
-        ? style.minimalErrorVertical
-        : style.minimalError
-      : isVertical
-        ? style.errorVertical
-        : style.error;
-
-    return (
-      <>
-        <Handle
-          id={TargetHandleTypeEnum.Target}
-          className={classNames(handleClass, targetClass)}
-          type="target"
-          position={targetPosition}
-        />
-        <Handle
-          id={TargetHandleTypeEnum.JumpBack}
-          className={classNames(handleClass, targetJumpbackClass)}
-          type="target"
-          position={targetPosition}
-        />
-        <Handle
-          id={SourceHandleTypeEnum.Next}
-          className={classNames(handleClass, nextClass)}
-          type="source"
-          position={sourcePosition}
-        />
-        <Handle
-          id={SourceHandleTypeEnum.Error}
-          className={classNames(handleClass, errorClass)}
-          type="source"
-          position={sourcePosition}
-        />
-      </>
-    );
+    return PIPELINE_HANDLES.map(({ id, type, name }) => (
+      <Handle
+        key={id}
+        id={id}
+        className={classNames(styleOf("handle", isVertical, minimal), styleOf(name, isVertical, minimal))}
+        type={type}
+        position={type === "target" ? target : source}
+      />
+    ));
   },
 );
 
 PipelineNodeHandles.displayName = "PipelineNodeHandles";
 
-interface ExternalNodeHandlesProps {
-  direction?: HandleDirection;
-}
-
-/**External 节点端点组件 */
-export const ExternalNodeHandles = memo<ExternalNodeHandlesProps>(
-  ({ direction = DEFAULT_HANDLE_DIRECTION }) => {
-    const nodeId = useNodeId();
-    const updateNodeInternals = useUpdateNodeInternals();
-
-    const { targetPosition, isVertical } = useMemo(
-      () => getHandlePositions(direction),
-      [direction],
-    );
-
-    // 方向改变
-    useEffect(() => {
-      if (nodeId) {
-        updateNodeInternals(nodeId);
-        const timer1 = setTimeout(() => updateNodeInternals(nodeId), 0);
-        const timer2 = setTimeout(() => updateNodeInternals(nodeId), 50);
-        return () => {
-          clearTimeout(timer1);
-          clearTimeout(timer2);
-        };
-      }
-    }, [direction, nodeId, updateNodeInternals]);
-
-    const handleClass = isVertical ? style.handleVertical : style.handle;
-    const externalStyle = isVertical ? { left: "30%" } : { top: "30%" };
-    const jumpbackStyle = isVertical ? { left: "70%" } : { top: "70%" };
-
+/** External、Anchor 节点的端点：只有入口，两种节点只差颜色。 */
+export const ReferenceNodeHandles = memo(
+  ({ kind, direction }: { kind: "external" | "anchor"; direction?: HandleDirection }) => {
+    const { target, isVertical } = useHandlePositions(direction);
     return (
       <>
         <Handle
           id={TargetHandleTypeEnum.Target}
-          className={classNames(handleClass, style.external)}
+          className={classNames(styleOf("handle", isVertical), style[kind])}
           type="target"
-          position={targetPosition}
-          style={externalStyle}
+          position={target}
+          style={isVertical ? { left: "30%" } : { top: "30%" }}
         />
         <Handle
           id={TargetHandleTypeEnum.JumpBack}
-          className={classNames(
-            handleClass,
-            isVertical ? style.targetJumpbackVertical : style.targetJumpback,
-          )}
+          className={classNames(styleOf("handle", isVertical), styleOf("targetJumpback", isVertical))}
           type="target"
-          position={targetPosition}
-          style={jumpbackStyle}
+          position={target}
         />
       </>
     );
   },
 );
 
-ExternalNodeHandles.displayName = "ExternalNodeHandles";
-
-interface AnchorNodeHandlesProps {
-  direction?: HandleDirection;
-}
-
-/**Anchor 节点端点组件 */
-export const AnchorNodeHandles = memo<AnchorNodeHandlesProps>(
-  ({ direction = DEFAULT_HANDLE_DIRECTION }) => {
-    const nodeId = useNodeId();
-    const updateNodeInternals = useUpdateNodeInternals();
-
-    const { targetPosition, isVertical } = useMemo(
-      () => getHandlePositions(direction),
-      [direction],
-    );
-
-    // 方向改变
-    useEffect(() => {
-      if (nodeId) {
-        updateNodeInternals(nodeId);
-        const timer1 = setTimeout(() => updateNodeInternals(nodeId), 0);
-        const timer2 = setTimeout(() => updateNodeInternals(nodeId), 50);
-        return () => {
-          clearTimeout(timer1);
-          clearTimeout(timer2);
-        };
-      }
-    }, [direction, nodeId, updateNodeInternals]);
-
-    const handleClass = isVertical ? style.handleVertical : style.handle;
-    const anchorStyle = isVertical ? { left: "30%" } : { top: "30%" };
-    const jumpbackStyle = isVertical ? { left: "70%" } : { top: "70%" };
-
-    return (
-      <>
-        <Handle
-          id={TargetHandleTypeEnum.Target}
-          className={classNames(handleClass, style.anchor)}
-          type="target"
-          position={targetPosition}
-          style={anchorStyle}
-        />
-        <Handle
-          id={TargetHandleTypeEnum.JumpBack}
-          className={classNames(
-            handleClass,
-            isVertical ? style.targetJumpbackVertical : style.targetJumpback,
-          )}
-          type="target"
-          position={targetPosition}
-          style={jumpbackStyle}
-        />
-      </>
-    );
-  },
-);
-
-AnchorNodeHandles.displayName = "AnchorNodeHandles";
-
-export { getHandlePositions };
+ReferenceNodeHandles.displayName = "ReferenceNodeHandles";

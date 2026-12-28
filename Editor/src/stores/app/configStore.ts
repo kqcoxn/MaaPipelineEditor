@@ -277,7 +277,7 @@ const defaultConfigs = {
   // 连线流动动画
   enableEdgeAnimation: true,
   // 边走线模式
-  edgePathMode: "bezier" as EdgePathMode,
+  edgePathMode: "avoid" as EdgePathMode,
   // 画布背景模式
   canvasBackgroundMode: "eyecare" as CanvasBackgroundMode,
   // 交互期间暂停装饰动画

@@ -9,7 +9,7 @@ import { useFileStore } from "@/stores/project/fileStore";
 import { isGroup } from "../../../core/layoutGeometry";
 import { LayoutHelper, AlignmentEnum } from "../../../core/layout";
 import { rerouteEdgesToNearestReplica } from "../../../core/parser/edgeRerouter";
-import { saveNodesToImage } from "../../../utils/ui/snapper";
+import { exportCanvasImage } from "../../flow/exportImage";
 import { useEmbedMode } from "../../../hooks/useEmbedMode";
 import { sendToParent } from "../../../utils/embedBridge";
 import style from "../../../styles/panels/ToolPanel.module.less";
@@ -169,13 +169,7 @@ function LayoutPanel() {
         iconName: "icon-guangquan",
         iconSize: 24,
         disabled: nodeCount === 0,
-        onClick: () => {
-          saveNodesToImage(
-            debouncedSelectedNodes as any,
-            useFlowStore.getState().nodes as any,
-            currentFileName,
-          );
-        },
+        onClick: () => void exportCanvasImage(debouncedSelectedNodes, currentFileName),
         onDisabledClick: () => message.error("没有可保存的节点"),
       },
     ];

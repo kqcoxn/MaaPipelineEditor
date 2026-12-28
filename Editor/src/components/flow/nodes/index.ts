@@ -22,4 +22,3 @@ export {
 } from "./constants";
 export type { HandleDirection } from "./constants";
 export type { IconConfig, RequiredIconConfig } from "./utils";
-export { getHandlePositions } from "./components/NodeHandles";

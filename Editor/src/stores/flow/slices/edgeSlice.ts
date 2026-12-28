@@ -148,7 +148,8 @@ export const createEdgeSlice: StateCreator<FlowStore, [], [], FlowEdgeState> = (
         ...patchEdgeIndexes(state, [
           { previous: state.edges[edgeIndex], next: targetEdge },
         ]),
-        ...bumpGraphRevisions(state, { semantic: true }),
+        // 打开或关掉 JumpBack 会换一种线，走线也要重排。
+        ...bumpGraphRevisions(state, { semantic: true, topology: key === "jump_back" }),
       };
     });
 

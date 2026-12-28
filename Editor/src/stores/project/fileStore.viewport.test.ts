@@ -24,11 +24,12 @@ describe("文件视角恢复与重载", () => {
     localStorage.clear();
     resetFileCacheForTests();
     viewport = { ...originalViewport };
-    useFlowStore.setState({ pendingViewport: null, viewport, instance: {
+    useFlowStore.setState({ pendingViewport: null, viewport, size: { width: 1600, height: 900 }, instance: {
       viewportInitialized: true,
       getViewport: () => viewport,
-      fitView: () => { viewport = { x: 0, y: 0, zoom: 1 }; return Promise.resolve(true); },
-    } as ReactFlowInstance });
+      getNodesBounds: () => ({ x: 0, y: 0, width: 200, height: 100 }),
+      setViewport: (next: typeof viewport) => { viewport = next; return Promise.resolve(true); },
+    } as unknown as ReactFlowInstance });
   });
   afterEach(() => {
     useFlowStore.setState({ instance: null, pendingViewport: null });
@@ -57,11 +58,15 @@ describe("文件视角恢复与重载", () => {
     expect(useFileStore.getState().files[1].config.savedViewport).toEqual(secondViewport);
   });
 
-  it("无效的缓存视角回退到默认定位", async () => {
+  it("没有可用的缓存视角时，整张图都在画面里", async () => {
     useFileStore.getState().replace([file("a", { x: NaN, y: 0, zoom: -1 })], "a");
     await vi.advanceTimersByTimeAsync(200);
     expect(useFlowStore.getState().pendingViewport).toBeNull();
-    expect(viewport).toEqual({ x: 0, y: 0, zoom: 1 });
+    expect(viewport.zoom).toBe(1);
+    expect(viewport.x).toBeGreaterThanOrEqual(0);
+    expect(viewport.y).toBeGreaterThanOrEqual(0);
+    expect(viewport.x + 200).toBeLessThanOrEqual(1600);
+    expect(viewport.y + 100).toBeLessThanOrEqual(900);
   });
 
   it.each([true, false])("重载更新内容但不移动镜头（带坐标：%s）", async (withPosition) => {

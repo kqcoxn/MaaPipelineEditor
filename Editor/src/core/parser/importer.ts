@@ -45,7 +45,8 @@ import {
 } from "./edgeLinker";
 import { parseNodeField } from "./nodeParser";
 import { mergePipelineAndConfig } from "./configSplitter";
-import { rerouteEdgesToNearestReplica } from "./edgeRerouter";
+import { rerouteEdgesToNearestReplica, type ReplicaUsage } from "./edgeRerouter";
+import { replicaKeyOf } from "../splitReferences";
 import {
   runWithProcess,
   shouldShowBulkProcess,
@@ -289,6 +290,8 @@ async function pipelineToFlowInternal(
     const originLabels: string[] = [];
     const originalKeys: string[] = [];
     let idOLPairs: IdLabelPairsType = [];
+    /** 每个引用依次是哪几张卡片、谁连着第几份。 */
+    const savedReplicas = new Map<string, { ids: string[]; usedBy?: ReplicaUsage }>();
     let isIncludePos = false;
     const nodeIdAllocator = createNodeIdAllocator();
     const allocateNodeId = () => nodeIdAllocator.allocate().id;
@@ -428,6 +431,7 @@ async function pipelineToFlowInternal(
 
       // 收集副本位置（仅 External / Anchor 适用）
       let extraPositions: { x: number; y: number }[] | undefined;
+      let usedBy: ReplicaUsage | undefined;
 
       // 解析节点字段
       const keys = Object.keys(obj);
@@ -450,6 +454,7 @@ async function pipelineToFlowInternal(
             Array.isArray(value.extra_positions)
           ) {
             extraPositions = value.extra_positions;
+            usedBy = value.used_by;
           }
           isIncludePos = true;
           return;
@@ -481,6 +486,8 @@ async function pipelineToFlowInternal(
 
       // 创建额外副本（不进 idOLPairs，避免被 linkEdge 当做新目标）
       if (extraPositions && extraPositions.length > 0) {
+        const ids = [id];
+        savedReplicas.set(replicaKeyOf(node), { ids, usedBy });
         for (const pos of extraPositions) {
           const replicaId = allocateNodeId();
           const replica =
@@ -492,6 +499,7 @@ async function pipelineToFlowInternal(
             (replica.data as any).handleDirection = (node.data as any).handleDirection;
           }
           nodes.push(replica);
+          ids.push(replicaId);
         }
       }
     });
@@ -569,8 +577,8 @@ async function pipelineToFlowInternal(
       }
     }
 
-    // 视觉副本就近匹配：把指向 External / Anchor 的边重定向到最近的副本
-    edges = rerouteEdgesToNearestReplica(nodes, edges);
+    // 有好几份视觉副本时，把指向 External / Anchor 的边接到各自那一份
+    edges = rerouteEdgesToNearestReplica(nodes, edges, savedReplicas);
 
     updateProcess?.({ detail: "正在写入画布", progress: 86 });
     // 先追加历史记录（此时 state.nodes 仍为导入前状态，可正确保存）

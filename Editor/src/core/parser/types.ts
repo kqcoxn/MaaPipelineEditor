@@ -65,6 +65,8 @@ export type NodeConfigType = {
   // 视觉副本的额外位置（仅 External / Anchor 适用）
   // 主副本位置写入 position，从第二个起按节点顺序追加到此数组
   extra_positions?: { x: number; y: number }[];
+  // 有好几份时，哪个来源连着第几份：0 是主副本，1 起是 extra_positions 里的；它的几条线连着不同的几份时逐条列出
+  used_by?: Record<string, number | number[]>;
 };
 
 // MPE分离配置文件类型

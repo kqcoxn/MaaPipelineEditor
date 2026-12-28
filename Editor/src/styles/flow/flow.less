@@ -1,13 +1,18 @@
 @norm-color: #2563eb;
 @next-color: #5ec697;
+@main-line-color: darken(@next-color, 16%);
 @jumpback-color: #f97316;
 @error-color: #ec4899;
+@error-jumpback-color: #a855f7;
+// 流动虚线的实段和空段
+@edge-dash: 30px;
+@edge-gap: 5px;
 
 .react-flow {
   .react-flow__connection-path {
     stroke: rgba(gray, 0.6);
     stroke-width: 2.5;
-    stroke-dasharray: 30, 5;
+    stroke-dasharray: @edge-dash, @edge-gap;
   }
 
   .react-flow__attribution a {

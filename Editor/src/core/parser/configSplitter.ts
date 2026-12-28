@@ -72,6 +72,9 @@ export function splitPipelineAndConfig(pipelineObj: PipelineObjType): {
     }
     if (Array.isArray(mpeCode.extra_positions)) {
       nodeConfig.extra_positions = mpeCode.extra_positions;
+      if (mpeCode.used_by !== undefined) {
+        nodeConfig.used_by = mpeCode.used_by;
+      }
     }
     return nodeConfig;
   };
@@ -178,6 +181,9 @@ export function mergePipelineAndConfig(
       }
       if (Array.isArray(nodeData.extra_positions) && nodeData.extra_positions.length > 0) {
         mpeCode.extra_positions = nodeData.extra_positions;
+        if (nodeData.used_by !== undefined) {
+          mpeCode.used_by = nodeData.used_by;
+        }
       }
       return mpeCode;
     }
