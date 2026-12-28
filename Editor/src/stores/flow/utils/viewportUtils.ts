@@ -1,7 +1,8 @@
-import type { ReactFlowInstance, Viewport } from "@xyflow/react";
-import { sortBy } from "lodash";
+import type { ReactFlowInstance, Viewport, XYPosition } from "@xyflow/react";
+import { minBy, sortBy } from "lodash";
 import { NodeTypeEnum } from "../../../components/flow/nodes/constants";
 import type { EdgeType, FlowStore, NodeType } from "../types";
+import { getNodeAbsoluteRect } from "./coordinateUtils";
 
 let fitTimer: ReturnType<typeof setTimeout> | undefined;
 /** 要看整张图，但画布还没有尺寸（页面刚打开，或停在项目首页）。 */
@@ -38,12 +39,30 @@ export function normalizeViewport(
   };
 }
 
+type CanvasSize = { width: number; height: number };
+
+/** 离画面中心最近的卡片，分组框不算。 */
+export function nodeNearCenter(nodes: NodeType[], { x, y, zoom }: Viewport, size: CanvasSize) {
+  const lookup = new Map(nodes.map((node) => [node.id, node]));
+  return minBy(nodes.filter(({ type }) => type !== NodeTypeEnum.Group), (node) => {
+    const rect = getNodeAbsoluteRect(node, lookup);
+    return Math.hypot(
+      (rect.x + rect.width / 2) * zoom + x - size.width / 2,
+      (rect.y + rect.height / 2) * zoom + y - size.height / 2,
+    );
+  });
+}
+
+/** 节点在画布上从 from 挪到 to 之后，画面跟着平移，让它留在屏幕上原来的地方。 */
+export const followNode = ({ x, y, zoom }: Viewport, from: XYPosition, to: XYPosition): Viewport =>
+  ({ x: x - (to.x - from.x) * zoom, y: y - (to.y - from.y) * zoom, zoom });
+
 /** 画布四边被工具栏盖住的宽度。 */
 const COVERED = { left: 80, top: 150, right: 30, bottom: 85 };
-/** 再小就看不清卡片上的字。 */
-const READABLE_ZOOM = 0.5;
+/** 再小连大字标题也看不清。 */
+const READABLE_ZOOM = 0.28;
 
-/** 打开文件或重新排版后先看整张图；放不下时停在还看得清的缩放，从流程入口看起。 */
+/** 打开文件或重新排版后先看整张图；放不下时停在还看得清节点名的缩放，从流程入口看起。 */
 export function showWholeFlow(getView: () => Pick<FlowStore, "instance" | "size" | "nodes" | "edges">) {
   cancelPendingFitView();
   fitTimer = setTimeout(() => {

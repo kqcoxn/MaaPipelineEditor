@@ -5,8 +5,10 @@ import style from "../../../../styles/flow/nodes.module.less";
 import type { PipelineNodeDataType } from "../../../../stores/flow";
 import { useConfigStore } from "@/stores/app/configStore";
 import { KVElem } from "../components/KVElem";
+import { NodeFlowSection } from "../components/NodeFlowSection";
 import { PipelineNodeHandles } from "../components/NodeHandles";
 import { JsonHelper } from "../../../../utils/data/jsonHelper";
+import { breakable } from "../../../../core/fieldDisplay";
 import {
   mergeFieldSortConfig,
   sortKeysByOrder,
@@ -85,7 +87,7 @@ export const ClassicContent = memo(
 
     return (
       <>
-        <div className={style.title}>{data.label}</div>
+        <div className={style.title}>{breakable(data.label, 20)}</div>
         <ul className={style.list}>
           <ul className={style.module}>
             <KVElem paramKey="recognition" value={data.recognition.type} />
@@ -120,27 +122,8 @@ export const ClassicContent = memo(
             </ul>
           )}
         </ul>
-        {showNodeFlowSection && (nextItems.length > 0 || errorItems.length > 0) && (
-          <div className={style.flowSection}>
-            {nextItems.length > 0 && (
-              <div className={style.flowRow}>
-                <span className={`${style.flowTag} ${style.flowTagNext}`}>next</span>
-                <span className={style.flowArrow}>→</span>
-                {nextItems.map((item, i) => (
-                  <span key={i} className={`${style.flowTag} ${style.flowTagTarget} ${style[`flowTarget-${item.variant}`]}`}>{item.label}</span>
-                ))}
-              </div>
-            )}
-            {errorItems.length > 0 && (
-              <div className={style.flowRow}>
-                <span className={`${style.flowTag} ${style.flowTagError}`}>on_error</span>
-                <span className={style.flowArrow}>→</span>
-                {errorItems.map((item, i) => (
-                  <span key={i} className={`${style.flowTag} ${style.flowTagTarget} ${style[`flowTarget-${item.variant}`]}`}>{item.label}</span>
-                ))}
-              </div>
-            )}
-          </div>
+        {showNodeFlowSection && (
+          <NodeFlowSection nextItems={nextItems} errorItems={errorItems} />
         )}
         <PipelineNodeHandles direction={data.handleDirection} />
       </>

@@ -2,19 +2,25 @@ import { message } from "@/utils/ui/antdAppApi";
 import { memo, useMemo, useState, useCallback } from "react";
 import { type Node, type NodeProps } from "@xyflow/react";
 import classNames from "classnames";
+import { uniq } from "lodash";
 import { useShallow } from "zustand/shallow";
 import { Popover } from "antd";
 import { ExportOutlined } from "@ant-design/icons";
 
 import style from "../../../styles/flow/nodes.module.less";
-import type { AnchorNodeDataType } from "../../../stores/flow";
+import type { AnchorNodeDataType, PipelineNodeType } from "../../../stores/flow";
 import {
   useFlowStore,
   getNodeTypeLabelKey,
 } from "../../../stores/flow";
 import { useConfigStore } from "@/stores/app/configStore";
+import { useWSStore } from "@/stores/connection/wsStore";
+import { useFileStore } from "@/stores/project/fileStore";
+import { useLocalFileStore } from "@/stores/project/localFileStore";
+import { anchorTarget, breakable, nameText } from "@/core/fieldDisplay";
 import { NodeTypeEnum } from "./constants";
 import { ReferenceNodeHandles } from "./components/NodeHandles";
+import { FarTitle } from "../FarView";
 import { crossFileService } from "../../../services/crossFileService";
 import { isEmbedEnvironment } from "../../../utils/embedBridge";
 import { useEmbedStore } from "../../../stores/embed/embedStore";
@@ -36,14 +42,20 @@ const ANodeContent = memo(
     onNavigateToNode,
     canNavigateReferences,
     replicaCount,
+    width,
+    height,
   }: {
     data: AnchorNodeDataType;
     referenceNodes?: AnchorReferenceNodeInfo[];
     onNavigateToNode?: (node: AnchorReferenceNodeInfo) => void;
     canNavigateReferences: boolean;
     replicaCount: number;
+    width?: number;
+    height?: number;
   }) => {
     const [popoverOpen, setPopoverOpen] = useState(false);
+    const targets = uniq(referenceNodes?.flatMap(({ target }) => target || []));
+    const isPartial = referenceNodes?.some(({ target }) => target === undefined);
 
     const handleNavigate = useCallback(
       (node: AnchorReferenceNodeInfo) => {
@@ -56,7 +68,7 @@ const ANodeContent = memo(
     return (
       <>
         <div className={style.title}>
-          <span className={style["title-text"]}>{data.label}</span>
+          <span className={style["title-text"]}>{breakable(nameText(data.label), 16)}</span>
           {replicaCount > 0 && (
             <span
               className={style["replica-badge"]}
@@ -89,6 +101,12 @@ const ANodeContent = memo(
             </Popover>
           )}
         </div>
+        {targets.length > 0 && (
+          <div className={style.whereTo} title={targets.join("\n") + (isPartial ? "\n没打开的文件里也有节点设置它" : "")}>
+            → {targets.join(" / ")}{isPartial && " 等"}
+          </div>
+        )}
+        <FarTitle name={nameText(data.label)} width={width} height={height} />
         <ReferenceNodeHandles kind="anchor" direction={data.handleDirection} />
       </>
     );
@@ -112,6 +130,14 @@ export function AnchorNode(props: NodeProps<AnchorNodeData>) {
         .filter((node) => node !== undefined);
     }),
   );
+  const currentTargets = useFlowStore(
+    useShallow((state) =>
+      referencedNodes.map(({ id, label }) => {
+        const definer = state.nodeById.get(id) as PipelineNodeType | undefined;
+        return anchorTarget(definer?.data.others?.anchor, props.data.label, label);
+      }),
+    ),
+  );
 
   // 视觉副本数量（同 label 的其他 Anchor 节点）
   const replicaCount = useFlowStore((state) =>
@@ -123,12 +149,19 @@ export function AnchorNode(props: NodeProps<AnchorNodeData>) {
     ),
   );
 
+  const openedFiles = useFileStore((state) => state.files);
+  const localFiles = useLocalFileStore((state) => state.files);
+  const connected = useWSStore((state) => state.connected);
+
   // 获取引用此 anchor 的节点列表（支持跨文件）
   const referenceNodes = useMemo((): AnchorReferenceNodeInfo[] => {
-    const currentReferences = referencedNodes.map((node) => ({
+    // 下面查跨文件的定义时直接读最新状态，这几样变了要重查。
+    void [openedFiles, localFiles, connected];
+    const currentReferences = referencedNodes.map((node, index) => ({
       id: node.id,
       label: node.label,
       isCurrentFile: true,
+      target: currentTargets[index],
     }));
 
     return resolveAnchorReferences({
@@ -142,8 +175,12 @@ export function AnchorNode(props: NodeProps<AnchorNodeData>) {
     });
   }, [
     anchorDefinitions,
+    connected,
     currentFileName,
+    currentTargets,
     isEmbed,
+    localFiles,
+    openedFiles,
     props.data.label,
     referencedNodes,
   ]);
@@ -202,6 +239,8 @@ export function AnchorNode(props: NodeProps<AnchorNodeData>) {
         onNavigateToNode={handleNavigateToNode}
         canNavigateReferences={!isEmbed}
         replicaCount={replicaCount}
+        width={props.width}
+        height={props.height}
       />
     </div>
   );
@@ -212,7 +251,9 @@ export const AnchorNodeMemo = memo(AnchorNode, (prev, next) => {
   if (
     prev.id !== next.id ||
     prev.selected !== next.selected ||
-    prev.dragging !== next.dragging
+    prev.dragging !== next.dragging ||
+    prev.width !== next.width ||
+    prev.height !== next.height
   ) {
     return false;
   }

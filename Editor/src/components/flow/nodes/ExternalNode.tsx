@@ -1,28 +1,62 @@
 import { memo, useMemo } from "react";
 import { type Node, type NodeProps } from "@xyflow/react";
 import classNames from "classnames";
+import { memoize } from "lodash";
+
+import { pushTo } from "@/core/collections";
+import { breakable, nameText } from "@/core/fieldDisplay";
+import { filterLocalFilesByFolderFilter } from "@/utils/file/folderFilter";
 
 import style from "../../../styles/flow/nodes.module.less";
 import type { ExternalNodeDataType } from "../../../stores/flow";
 import { getNodeTypeLabelKey, useFlowStore } from "../../../stores/flow";
 import { useConfigStore } from "@/stores/app/configStore";
+import { useLocalFileStore, type LocalFileInfo } from "@/stores/project/localFileStore";
 import { NodeTypeEnum } from "./constants";
 import { useNodeFocusState } from "../focusSelectors";
 import { ReferenceNodeHandles } from "./components/NodeHandles";
+import { FarTitle } from "../FarView";
+
+/** 每个节点名在哪些本地文件里定义过；文件列表变化后才重算，所有外部卡片共用。 */
+const filesByNode = memoize((files: LocalFileInfo[]) => {
+  const result = new Map<string, LocalFileInfo[]>();
+  for (const file of files) {
+    for (const { label } of file.nodes ?? []) pushTo(result, label, file);
+  }
+  return result;
+});
+filesByNode.cache = new WeakMap();
+
+/** 定义这个节点的文件。几个资源包都有同名节点时，用哪个要看怎么加载，所以全部列出来，不替作者选。 */
+function useDefinedIn(label: string) {
+  const files = useLocalFileStore((state) => filesByNode(state.files).get(label));
+  const folderFilter = useConfigStore((state) => state.configs.crossFileSearchFolderFilter);
+  const shown = files ? filterLocalFilesByFolderFilter(files, folderFilter) : [];
+  return {
+    text: shown.length > 1 ? `${shown[0].file_name} 等 ${shown.length} 处` : shown[0]?.file_name,
+    paths: shown.map(({ relative_path }) => relative_path).join("\n"),
+  };
+}
 
 /**外部节点内容 */
 const ENodeContent = memo(
   ({
     data,
     replicaCount,
+    width,
+    height,
   }: {
     data: ExternalNodeDataType;
     replicaCount: number;
+    width?: number;
+    height?: number;
   }) => {
+    const label = nameText(data.label);
+    const definedIn = useDefinedIn(label);
     return (
       <>
         <div className={style.title}>
-          <span className={style["title-text"]}>{data.label}</span>
+          <span className={style["title-text"]}>{breakable(label, 16)}</span>
           {replicaCount > 0 && (
             <span
               className={style["replica-badge"]}
@@ -32,6 +66,8 @@ const ENodeContent = memo(
             </span>
           )}
         </div>
+        {definedIn.text && <div className={style.whereTo} title={definedIn.paths}>{definedIn.text}</div>}
+        <FarTitle name={label} width={width} height={height} />
         <ReferenceNodeHandles kind="external" direction={data.handleDirection} />
       </>
     );
@@ -76,7 +112,12 @@ export function ExternalNode(props: NodeProps<ExternalNodeData>) {
 
   return (
     <div className={nodeClass} style={opacityStyle}>
-      <ENodeContent data={props.data} replicaCount={replicaCount} />
+      <ENodeContent
+        data={props.data}
+        replicaCount={replicaCount}
+        width={props.width}
+        height={props.height}
+      />
     </div>
   );
 }
@@ -86,7 +127,9 @@ export const ExternalNodeMemo = memo(ExternalNode, (prev, next) => {
   if (
     prev.id !== next.id ||
     prev.selected !== next.selected ||
-    prev.dragging !== next.dragging
+    prev.dragging !== next.dragging ||
+    prev.width !== next.width ||
+    prev.height !== next.height
   ) {
     return false;
   }

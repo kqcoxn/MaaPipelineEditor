@@ -5,6 +5,8 @@ import style from "../../../../styles/flow/nodes.module.less";
 import type { PipelineNodeDataType } from "../../../../stores/flow";
 import { useConfigStore } from "@/stores/app/configStore";
 import { NodeTypeEnum } from "../constants";
+import { FarTitle } from "../../FarView";
+import { useShortName } from "../useShortName";
 import { ModernContent } from "./ModernContent";
 import { ClassicContent } from "./ClassicContent";
 import { MinimalContent } from "./MinimalContent";
@@ -17,6 +19,7 @@ type PNodeData = Node<PipelineNodeDataType, NodeTypeEnum.Pipeline>;
 export function PipelineNode(props: NodeProps<PNodeData>) {
   const nodeStyle = useConfigStore((state) => state.configs.nodeStyle);
   const focusOpacity = useConfigStore((state) => state.configs.focusOpacity);
+  const shorten = useShortName();
   const debugOverlay = useDebugOverlayStore(
     useShallow((state) => ({
       currentNodeId: state.currentNodeId,
@@ -76,6 +79,9 @@ export function PipelineNode(props: NodeProps<PNodeData>) {
   return (
     <div className={nodeClass} style={opacityStyle}>
       {renderContent()}
+      {nodeStyle !== "minimal" && (
+        <FarTitle name={shorten(props.data.label)} width={props.width} height={props.height} />
+      )}
     </div>
   );
 }

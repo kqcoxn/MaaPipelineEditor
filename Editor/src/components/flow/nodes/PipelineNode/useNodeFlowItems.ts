@@ -1,16 +1,22 @@
 import { useMemo } from "react";
 
+import { nameText } from "../../../../core/fieldDisplay";
 import { useFlowStore } from "../../../../stores/flow";
 import {
+  edgeKindOf,
+  isJumpBackKind,
   NodeTypeEnum,
   SourceHandleTypeEnum,
-  TargetHandleTypeEnum,
 } from "../constants";
 import type { EdgeType } from "../../../../stores/flow";
 
-type NodeFlowItem = {
+export type NodeFlowItem = {
   label: string;
   variant: "normal" | "jumpback" | "anchor";
+  /** 识别的先后，与连线上的序号一致 */
+  order: number;
+  /** 指向自己：没有变化就再做一次。Anchor 运行时会指到别处，不算 */
+  isSelf: boolean;
 };
 
 const EMPTY_EDGE_IDS: string[] = [];
@@ -37,16 +43,17 @@ export function useNodeFlowItems(nodeId: string) {
       }))
       .sort((left, right) => left.edge.label - right.edge.label);
     for (const { edge, targetNode } of sortedEdges) {
-      const label = targetNode?.label ?? edge.target;
-      const isJumpBack = edge.targetHandle === TargetHandleTypeEnum.JumpBack;
+      const label = nameText(targetNode?.label ?? edge.target);
+      const isJumpBack = isJumpBackKind(edgeKindOf(edge));
       const isAnchor =
         targetNode?.type === NodeTypeEnum.Anchor || !!edge.attributes?.anchor;
       const variant = isJumpBack ? "jumpback" : isAnchor ? "anchor" : "normal";
 
+      const item = { label, variant, order: edge.label, isSelf: edge.target === nodeId && !edge.attributes?.anchor } as const;
       if (edge.sourceHandle === SourceHandleTypeEnum.Next) {
-        nextItems.push({ label, variant });
+        nextItems.push(item);
       } else if (edge.sourceHandle === SourceHandleTypeEnum.Error) {
-        errorItems.push({ label, variant });
+        errorItems.push(item);
       }
     }
 

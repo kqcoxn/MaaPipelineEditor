@@ -35,6 +35,8 @@ import { useClipboardStore } from "@/stores/flow/clipboardStore";
 import { nodeTypes } from "./flow/nodes";
 import { edgeKindOf, NodeTypeEnum } from "./flow/nodes/constants";
 import { edgeTypes } from "./flow/edges";
+import { FarViewMonitor } from "./flow/FarView";
+import { RelayoutMonitor } from "./flow/RelayoutMonitor";
 import { EdgeRouteMonitor, EdgeRoutingContext } from "./flow/edgeRouting";
 import { LARGE_GRAPH_NODE_COUNT, RouteEngine } from "@/core/routing";
 import { SelectionContextMenu } from "./flow/components/SelectionContextMenu";
@@ -254,6 +256,7 @@ function MainFlow() {
   const canvasActive = useWorkspaceStore(s => s.view === "canvas") || isEmbed;
   const readOnly = !canvasActive || (isEmbed && isCapAllowed("readOnly"));
   const allowCopy = !isEmbed || isCapAllowed("allowCopy");
+  const allowAutoLayout = !isEmbed || isCapAllowed("allowAutoLayout");
 
   const selfElem = useRef<HTMLDivElement>(null);
   const pendingConnectionRef = useRef<OnConnectStartParams | null>(null);
@@ -729,6 +732,8 @@ function MainFlow() {
             <InstanceMonitor />
             <EdgeRouteMonitor enabled={edgePathMode === "avoid"} revision={routeRevision} />
             <ViewportMonitor />
+            <FarViewMonitor target={ref} />
+            {canvasActive && !readOnly && allowAutoLayout && <RelayoutMonitor />}
             {canvasActive && <>
               <KeyListener targetRef={selfElem} allowCopy={allowCopy} />
               <NodeAddPanelController

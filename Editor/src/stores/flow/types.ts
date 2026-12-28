@@ -329,7 +329,7 @@ export interface FlowHistoryState {
   importHistory: (nodes: NodeType[], edges: EdgeType[]) => void;
   clearHistory: () => void;
   trimHistory: (limit: number) => void;
-  getHistoryState: () => { canUndo: boolean; canRedo: boolean };
+  getHistoryState: () => { canUndo: boolean; canRedo: boolean; isPending: boolean };
 }
 
 // 节点 Slice 状态

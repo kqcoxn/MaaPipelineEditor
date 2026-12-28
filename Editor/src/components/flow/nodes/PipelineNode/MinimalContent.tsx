@@ -6,6 +6,7 @@ import type { PipelineNodeDataType } from "../../../../stores/flow";
 import IconFont from "../../../iconfonts";
 import { getRecognitionIcon, getMinimalNodeColor } from "../utils";
 import { PipelineNodeHandles } from "../components/NodeHandles";
+import { breakable } from "../../../../core/fieldDisplay";
 
 /**极简风格Pipeline节点 */
 export const MinimalContent = memo(
@@ -46,7 +47,7 @@ export const MinimalContent = memo(
 
         {/* 节点名称 */}
         <div className={style.minimalLabel} title={data.label}>
-          {data.label}
+          {breakable(data.label, 12)}
         </div>
 
         {/* Handle  */}
