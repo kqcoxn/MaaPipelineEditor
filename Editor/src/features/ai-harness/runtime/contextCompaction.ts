@@ -120,7 +120,16 @@ export function buildCompactedMessages(
 
 function truncate(text: string, maxLength: number): string {
   if (text.length <= maxLength) return text;
-  return `${text.slice(0, maxLength)}\n[truncated ${text.length - maxLength} chars]`;
+  const previous = text.charCodeAt(maxLength - 1);
+  const next = text.charCodeAt(maxLength);
+  const end =
+    previous >= 0xd800 &&
+    previous <= 0xdbff &&
+    next >= 0xdc00 &&
+    next <= 0xdfff
+      ? maxLength - 1
+      : maxLength;
+  return `${text.slice(0, end)}\n[truncated ${text.length - end} chars]`;
 }
 
 function capitalize(value: string): string {

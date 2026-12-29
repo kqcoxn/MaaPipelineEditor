@@ -65,6 +65,39 @@ describe("contextCompaction", () => {
     expect(serializeConversation(messages)).toContain("[Tool result: read_node]");
   });
 
+  it("截断用户消息时不拆开边界上的字符", () => {
+    const content = `${"a".repeat(3_999)}😀tail`;
+
+    expect(serializeConversation([{ role: "user", content }])).toBe(
+      `[User]\n${"a".repeat(3_999)}\n[truncated 6 chars]`,
+    );
+  });
+
+  it("保留恰好结束于长度边界的完整字符", () => {
+    const prefix = "😀".repeat(2_000);
+
+    expect(serializeConversation([
+      { role: "tool", name: "read_node", toolCallId: "call-1", content: `${prefix}X` },
+    ])).toBe(`[Tool result: read_node]\n${prefix}\n[truncated 1 chars]`);
+  });
+
+  it("保持短消息及恰好达到长度边界的消息不变", () => {
+    const exact = "a".repeat(4_000);
+
+    expect(serializeConversation([{ role: "user", content: "-1000000 😀" }])).toBe(
+      "[User]\n-1000000 😀",
+    );
+    expect(serializeConversation([{ role: "user", content: exact }])).toBe(
+      `[User]\n${exact}`,
+    );
+  });
+
+  it("保持远超长度边界的普通文本的截断计数", () => {
+    expect(serializeConversation([{ role: "user", content: "a".repeat(1_000_000) }])).toBe(
+      `[User]\n${"a".repeat(4_000)}\n[truncated 996000 chars]`,
+    );
+  });
+
   it("即使最后的画布快照超过保留量也保留当前请求", () => {
     const withLargeSnapshot: UnifiedMessage[] = [
       { role: "user", content: "旧目标" },
