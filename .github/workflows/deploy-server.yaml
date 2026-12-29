@@ -1,0 +1,205 @@
+name: Deploy Server
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release tag to deploy (e.g. v2.3.0)"
+        required: true
+        type: string
+      targets:
+        description: "Targets to deploy: all, stable, docs, or landing"
+        required: false
+        default: "all"
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to deploy (e.g. v2.3.0), or 'latest'"
+        required: false
+        default: "latest"
+        type: string
+      targets:
+        description: "Targets to deploy"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - all
+          - stable
+          - docs
+          - landing
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to mpe.codax.site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate deploy secrets
+        env:
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+          DEPLOY_REMOTE_ROOT: ${{ secrets.DEPLOY_REMOTE_ROOT }}
+        run: |
+          set -euo pipefail
+          for var in DEPLOY_SSH_HOST DEPLOY_SSH_USER DEPLOY_SSH_KEY DEPLOY_SSH_KNOWN_HOSTS DEPLOY_REMOTE_ROOT; do
+            if [ -z "${!var:-}" ]; then
+              echo "::error::Missing required Actions secret: ${var}"
+              exit 1
+            fi
+          done
+          if [ "${DEPLOY_REMOTE_ROOT}" = "/" ]; then
+            echo "::error::DEPLOY_REMOTE_ROOT must not be /"
+            exit 1
+          fi
+
+      - name: Resolve target release tag
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_TARGETS: ${{ inputs.targets }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-latest}"
+          if [ "$TAG" = "latest" ]; then
+            TAG=$(gh release view --repo "${GITHUB_REPOSITORY}" --json tagName --jq '.tagName')
+          fi
+          if [[ ! "$TAG" =~ ^v[0-9A-Za-z._-]+$ ]]; then
+            echo "::error::Invalid release tag: ${TAG}"
+            exit 1
+          fi
+
+          case "${INPUT_TARGETS:-all}" in
+            all) TARGET_LIST="stable docs landing" ;;
+            stable|docs|landing) TARGET_LIST="${INPUT_TARGETS}" ;;
+            *)
+              echo "::error::Unsupported targets value: ${INPUT_TARGETS}"
+              exit 1
+              ;;
+          esac
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "targets=${TARGET_LIST}" >> "$GITHUB_OUTPUT"
+          echo "Deploying release ${TAG} -> targets: ${TARGET_LIST}"
+
+      - name: Download and verify release archives
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+          TARGETS: ${{ steps.resolve.outputs.targets }}
+        run: |
+          set -euo pipefail
+          mkdir -p archives stage
+
+          for target in ${TARGETS}; do
+            archive="MaaPipelineEditor-${TAG}-${target}.zip"
+            echo "Downloading ${archive}..."
+            gh release download "${TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --pattern "${archive}" \
+              --dir archives
+
+            mkdir -p "stage/${target}"
+            unzip -q "archives/${archive}" -d "stage/${target}"
+
+            if [ ! -s "stage/${target}/index.html" ]; then
+              echo "::error::Missing or empty index.html in ${archive}"
+              exit 1
+            fi
+          done
+
+          if [[ " ${TARGETS} " == *" landing "* ]]; then
+            if [ ! -s "stage/landing/mpe-versions.json" ]; then
+              echo "::error::Missing or empty mpe-versions.json in landing archive"
+              exit 1
+            fi
+            node -e 'const data = JSON.parse(require("fs").readFileSync("stage/landing/mpe-versions.json", "utf8")); if (!data || typeof data !== "object") process.exit(1);'
+          fi
+
+          if [[ " ${TARGETS} " == *" stable "* ]]; then
+            if [ ! -d "stage/stable/assets" ]; then
+              echo "::error::Missing assets directory in stable archive"
+              exit 1
+            fi
+          fi
+
+      - name: Configure SSH client
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          printf '%s\n' "${DEPLOY_SSH_KEY}" > "$HOME/.ssh/deploy_key"
+          chmod 600 "$HOME/.ssh/deploy_key"
+          printf '%s\n' "${DEPLOY_SSH_KNOWN_HOSTS}" > "$HOME/.ssh/known_hosts"
+          chmod 644 "$HOME/.ssh/known_hosts"
+
+      - name: Sync static sites to server
+        env:
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          DEPLOY_REMOTE_ROOT: ${{ secrets.DEPLOY_REMOTE_ROOT }}
+          TARGETS: ${{ steps.resolve.outputs.targets }}
+        run: |
+          set -euo pipefail
+          PORT="${DEPLOY_SSH_PORT:-22}"
+          ROOT="${DEPLOY_REMOTE_ROOT%/}"
+          SSH_CMD="ssh -i $HOME/.ssh/deploy_key -p ${PORT} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o BatchMode=yes -o ConnectTimeout=15"
+
+          for target in ${TARGETS}; do
+            echo "Syncing ${target}..."
+            rsync -rlzc \
+              --no-perms \
+              --no-owner \
+              --no-group \
+              --omit-dir-times \
+              --chmod=Du=rwx,Dg=rwx,Do=rx,Fu=rw,Fg=rw,Fo=r \
+              --delete-delay \
+              --delay-updates \
+              -e "${SSH_CMD}" \
+              "stage/${target}/" \
+              "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}:${ROOT}/${target}/"
+          done
+
+      - name: Verify deployed endpoints
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+          TARGETS: ${{ steps.resolve.outputs.targets }}
+        run: |
+          set -euo pipefail
+          for target in ${TARGETS}; do
+            url="https://mpe.codax.site/${target}/"
+            status=$(curl -fsSL -o /dev/null -w '%{http_code}' --retry 3 --retry-delay 2 "${url}")
+            echo "Verified ${url} -> HTTP ${status}"
+          done
+
+          if [[ " ${TARGETS} " == *" landing "* ]]; then
+            curl -fsSL --retry 3 --retry-delay 2 "https://mpe.codax.site/landing/mpe-versions.json" \
+              | node -e 'const fs = require("fs"); const data = JSON.parse(fs.readFileSync(0, "utf8")); if (!data || typeof data !== "object") process.exit(1); console.log("Verified mpe-versions.json OK");'
+          fi
+
+          {
+            echo "### Server Deployment Summary"
+            echo "- **Release**: \`${TAG}\`"
+            echo "- **Targets**: \`${TARGETS}\`"
+            for target in ${TARGETS}; do
+              echo "- https://mpe.codax.site/${target}/"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up SSH key
+        if: always()
+        run: rm -rf "$HOME/.ssh/deploy_key" "$HOME/.ssh/known_hosts"

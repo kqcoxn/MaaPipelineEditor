@@ -317,3 +317,12 @@ jobs:
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  deploy-server:
+    name: Deploy to mpe.codax.site
+    needs: [release]
+    if: ${{ github.event_name == 'push' && !contains(github.ref_name, 'beta') && !contains(github.ref_name, 'test') }}
+    uses: ./.github/workflows/deploy-server.yaml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit
