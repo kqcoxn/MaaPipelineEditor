@@ -301,7 +301,7 @@ function NodeAddPanel({
   const listRef = useRef<HTMLDivElement>(null);
 
   const addNode = useFlowStore((state) => state.addNode);
-  const addEdge = useFlowStore((state) => state.addEdge);
+  const addEdges = useFlowStore((state) => state.addEdges);
   const paste = useFlowStore((state) => state.paste);
   useCustomTemplateStore((state) => state.customTemplates);
   const getAllTemplates = useCustomTemplateStore(
@@ -375,16 +375,20 @@ function NodeAddPanel({
         nodeType !== NodeTypeEnum.Sticker &&
         nodeType !== NodeTypeEnum.Group
       ) {
-        addEdge({
-          ...quickCreateConnection,
-          target: nodeId,
-          targetHandle: TargetHandleTypeEnum.Target,
-        }, { userInitiated: true });
+        addEdges(
+          quickCreateConnection.sources.map((source) => ({
+            source,
+            sourceHandle: quickCreateConnection.sourceHandle,
+            target: nodeId,
+            targetHandle: TargetHandleTypeEnum.Target,
+          })),
+          { userInitiated: true },
+        );
       }
 
       onClose();
     },
-    [addEdge, addNode, flowPosition, onClose, quickCreateConnection],
+    [addEdges, addNode, flowPosition, onClose, quickCreateConnection],
   );
 
   // 粘贴板节点
@@ -398,16 +402,20 @@ function NodeAddPanel({
     const targetNode = findQuickCreateTarget(pastedNodes);
 
     if (quickCreateConnection && targetNode) {
-      addEdge({
-        ...quickCreateConnection,
-        target: targetNode.id,
-        targetHandle: TargetHandleTypeEnum.Target,
-      }, { userInitiated: true });
+      addEdges(
+        quickCreateConnection.sources.map((source) => ({
+          source,
+          sourceHandle: quickCreateConnection.sourceHandle,
+          target: targetNode.id,
+          targetHandle: TargetHandleTypeEnum.Target,
+        })),
+        { userInitiated: true },
+      );
     }
 
     onClose();
   }, [
-    addEdge,
+    addEdges,
     hasClipboardContent,
     flowPosition,
     paste,

@@ -14,6 +14,11 @@
       display: none;
     }
   }
+
+  // 将多选包围盒置于节点层下方，确保框选后仍可直接悬停并拖动节点端点发起批量连线
+  :global(.react-flow__nodesselection) {
+    z-index: 1;
+  }
 }
 
 .islandHost {

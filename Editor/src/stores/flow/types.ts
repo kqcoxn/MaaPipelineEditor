@@ -373,6 +373,10 @@ export interface FlowEdgeState {
     orderedEdgeIds: string[],
   ) => void;
   addEdge: (co: Connection, options?: { isCheck?: boolean; userInitiated?: boolean }) => void;
+  addEdges: (
+    connections: Connection[],
+    options?: { isCheck?: boolean; userInitiated?: boolean },
+  ) => void;
   setEdges: (edges: EdgeType[]) => void;
   resetEdgeCounter: () => void;
   resetEdgeControls: (targetEdgeIds?: string[]) => void;

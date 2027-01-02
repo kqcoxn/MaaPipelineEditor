@@ -271,75 +271,91 @@ export const createEdgeSlice: StateCreator<FlowStore, [], [], FlowEdgeState> = (
 
   // 添加边
   addEdge(co: Connection, options) {
+    get().addEdges([co], options);
+  },
+
+  // 批量添加边（原子更新并记录单条撤销历史）
+  addEdges(connections: Connection[], options) {
+    if (connections.length === 0) return;
     const { isCheck = true, userInitiated = false } = options || {};
     const beforeEdges = get().edges;
+    let addedCount = 0;
 
     set((state) => {
-      // 检查冲突项
-      if (isCheck) {
-        const edges = state.edges;
-        if (hasMatchingConnection(edges, co)) return {};
+      let currentEdges = state.edges;
+      let edgeIdCounter = state.edgeIdCounter;
+      const allocatedIds = new Set(state.edgeById.keys());
 
-        let crash = null;
+      for (const co of connections) {
+        if (isCheck) {
+          if (hasMatchingConnection(currentEdges, co)) continue;
 
-        switch (co.sourceHandle) {
-          case SourceHandleTypeEnum.Next:
-            // next 和 on_error 不能同时指向同一个节点
-            crash = edges.find(
-              (edge) =>
-                edge.source === co.source &&
-                edge.target === co.target &&
-                edge.sourceHandle === SourceHandleTypeEnum.Error,
-            );
-            break;
-          case SourceHandleTypeEnum.Error:
-            // on_error 和 next 不能同时指向同一个节点
-            crash = edges.find(
-              (edge) =>
-                edge.source === co.source &&
-                edge.target === co.target &&
-                edge.sourceHandle === SourceHandleTypeEnum.Next,
-            );
-            break;
+          let crash = null;
+          switch (co.sourceHandle) {
+            case SourceHandleTypeEnum.Next:
+              // next 和 on_error 不能同时指向同一个节点
+              crash = currentEdges.find(
+                (edge) =>
+                  edge.source === co.source &&
+                  edge.target === co.target &&
+                  edge.sourceHandle === SourceHandleTypeEnum.Error,
+              );
+              break;
+            case SourceHandleTypeEnum.Error:
+              // on_error 和 next 不能同时指向同一个节点
+              crash = currentEdges.find(
+                (edge) =>
+                  edge.source === co.source &&
+                  edge.target === co.target &&
+                  edge.sourceHandle === SourceHandleTypeEnum.Next,
+              );
+              break;
+          }
+
+          if (crash) continue;
         }
 
-        if (crash) return {};
+        // 计算链接次序
+        const order = calcuLinkOrder(
+          currentEdges,
+          co.source,
+          co.sourceHandle as SourceHandleTypeEnum,
+        );
+
+        const allocation = allocateEdgeId(
+          (edgeId) => allocatedIds.has(edgeId),
+          edgeIdCounter,
+        );
+        const newEdge = {
+          id: allocation.id,
+          type: "marked",
+          label: order,
+          ...co,
+        } as EdgeType;
+
+        const nextEdges = addEdgeRF(newEdge, currentEdges);
+        if (nextEdges.length === currentEdges.length) continue;
+
+        allocatedIds.add(newEdge.id);
+        edgeIdCounter = getNextEdgeIdCounter([newEdge.id], edgeIdCounter);
+        currentEdges = nextEdges;
+        addedCount++;
       }
 
-      // 计算链接次序
-      const order = calcuLinkOrder(
-        state.edges,
-        co.source,
-        co.sourceHandle as SourceHandleTypeEnum,
-      );
+      if (addedCount === 0) return {};
 
-      const newEdge = {
-        id: allocateEdgeId(
-          (edgeId) => state.edgeById.has(edgeId),
-          state.edgeIdCounter,
-        ).id,
-        type: "marked",
-        label: order,
-        ...co,
-      } as EdgeType;
-
-      const newEdges = addEdgeRF(newEdge, state.edges);
-      if (newEdges.length === state.edges.length) return {};
-
-      const edgeIdCounter = getNextEdgeIdCounter(
-        [newEdge.id],
-        state.edgeIdCounter,
-      );
       return {
-        edges: newEdges,
+        edges: currentEdges,
         edgeIdCounter,
         ...patchEdgeIndexes(
           state,
-          createEdgeIndexPatches(state.edges, newEdges),
+          createEdgeIndexPatches(state.edges, currentEdges),
         ),
         ...bumpGraphRevisions(state, { topology: true }),
       };
     });
+
+    if (addedCount === 0) return;
 
     // 仅实际成功的手动连接参与编排探索；导入和程序修改不走此事件。
     const { nodes, edges } = get();
@@ -349,7 +365,7 @@ export const createEdgeSlice: StateCreator<FlowStore, [], [], FlowEdgeState> = (
     get().saveHistory(0, {
       category: "edge",
       action: "add",
-      description: "添加连接",
+      description: addedCount > 1 ? "批量添加连接" : "添加连接",
     });
   },
 

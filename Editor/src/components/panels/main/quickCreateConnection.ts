@@ -3,7 +3,7 @@ import type { NodeType } from "../../../stores/flow";
 import { NodeTypeEnum } from "../../flow/nodes";
 
 export interface QuickCreateConnection {
-  source: Connection["source"];
+  sources: Connection["source"][];
   sourceHandle: NonNullable<Connection["sourceHandle"]>;
 }
 

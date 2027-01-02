@@ -30,6 +30,10 @@ import { useDebounceFn } from "ahooks";
 import { memoize } from "lodash";
 
 import { useFlowStore, type EdgeType, type NodeType } from "../stores/flow";
+import {
+  expandBatchConnections,
+  resolveQuickCreateSources,
+} from "../stores/flow/utils/batchConnection";
 import { useShallow } from "zustand/shallow";
 import { useClipboardStore } from "@/stores/flow/clipboardStore";
 import { nodeTypes } from "./flow/nodes";
@@ -207,7 +211,7 @@ function MainFlow() {
     edges,
     updateNodes,
     updateEdges,
-    addEdge,
+    addEdges,
     updateSize,
     updateSelection,
     attachNodeToGroup,
@@ -218,7 +222,7 @@ function MainFlow() {
       edges: state.edges,
       updateNodes: state.updateNodes,
       updateEdges: state.updateEdges,
-      addEdge: state.addEdge,
+      addEdges: state.addEdges,
       updateSize: state.updateSize,
       updateSelection: state.updateSelection,
       attachNodeToGroup: state.attachNodeToGroup,
@@ -386,9 +390,13 @@ function MainFlow() {
         return;
       }
       connectionCompletedRef.current = true;
-      addEdge(co, { userInitiated: true });
+      const connections = expandBatchConnections(
+        co,
+        useFlowStore.getState().selectedNodes,
+      );
+      addEdges(connections, { userInitiated: true });
     },
-    [addEdge, readOnly],
+    [addEdges, readOnly],
   );
   const onConnectStart = useCallback(
     (_event: MouseEvent | TouchEvent, params: OnConnectStartParams) => {
@@ -451,7 +459,10 @@ function MainFlow() {
 
       suppressNextPaneClickRef.current = true;
       setQuickCreateConnection({
-        source: connectStart.nodeId,
+        sources: resolveQuickCreateSources(
+          connectStart.nodeId,
+          useFlowStore.getState().selectedNodes,
+        ),
         sourceHandle: connectStart.handleId,
       });
       setNodeAddPanelPos({ x: clientX, y: clientY });
@@ -514,11 +525,22 @@ function MainFlow() {
   );
 
   // 节点右键菜单使用固定屏幕坐标定位，菜单内容由单例宿主渲染。
+  // 多选状态下右键任意已选中节点时，直接弹出选区右键菜单以保持一致交互。
   const onNodeContextMenu = useCallback(
     (event: React.MouseEvent, node: NodeType) => {
       event.preventDefault();
       setNodeAddPanelVisible(false);
       setQuickCreateConnection(null);
+      const selectedNodes = useFlowStore.getState().selectedNodes;
+      if (
+        selectedNodes.length > 1 &&
+        selectedNodes.some((selected) => selected.id === node.id)
+      ) {
+        setNodeContextMenu(null);
+        setSelectionMenuPos({ x: event.clientX, y: event.clientY });
+        return;
+      }
+      setSelectionMenuPos(null);
       setNodeContextMenu({
         nodeId: node.id,
         position: { x: event.clientX, y: event.clientY },
