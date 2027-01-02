@@ -35,4 +35,35 @@ describe("全局撤销和重做", () => {
     press(document.body);
     expect(actions.undo).toHaveBeenCalledTimes(1);
   });
+
+  it("不拦截输入框中的 Delete 键且不向画布派发 Backspace", () => {
+    vi.useFakeTimers();
+    try {
+      const flowEl = document.createElement("div");
+      flowEl.className = "react-flow";
+      const onFlowKeydown = vi.fn();
+      flowEl.addEventListener("keydown", onFlowKeydown);
+      const input = document.createElement("input");
+      document.body.append(flowEl, input);
+
+      const { unmount } = renderHook(() => useGlobalShortcuts());
+      const deleteEvent = new KeyboardEvent("keydown", {
+        key: "Delete",
+        code: "Delete",
+        bubbles: true,
+        cancelable: true,
+      });
+
+      act(() => {
+        input.dispatchEvent(deleteEvent);
+        vi.runAllTimers();
+      });
+
+      expect(deleteEvent.defaultPrevented).toBe(false);
+      expect(onFlowKeydown).not.toHaveBeenCalled();
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

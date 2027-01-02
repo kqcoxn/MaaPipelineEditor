@@ -4,13 +4,18 @@ import { useEffect } from "react";
 import { useFlowStore } from "../stores/flow";
 
 /**
- * 检查目标元素是否为可编辑元素（输入框、文本域等）
+ * 检查目标元素是否为可编辑元素（输入框、文本域、富文本或 Monaco 编辑器等）
  */
-function isEditableElement(element: HTMLElement): boolean {
+function isEditableElement(element: EventTarget | null): boolean {
+  if (!(element instanceof HTMLElement)) return false;
   return (
     element.tagName === "INPUT" ||
     element.tagName === "TEXTAREA" ||
-    element.isContentEditable
+    element.isContentEditable ||
+    Boolean(
+      element.closest('[contenteditable="true"]') ||
+        element.closest(".monaco-editor"),
+    )
   );
 }
 
@@ -27,47 +32,6 @@ function isModalOpen(): boolean {
 }
 
 /**
- * Delete 键重定向为 Backspace
- * 用于兼容某些环境下的删除行为
- */
-function handleDeleteKeyRedirection(event: KeyboardEvent) {
-  if (event.key !== "Delete") return false;
-
-  event.preventDefault();
-  event.stopImmediatePropagation();
-
-  const backspaceEvent = new KeyboardEvent("keydown", {
-    key: "Backspace",
-    code: "Backspace",
-    keyCode: 8,
-    which: 8,
-    bubbles: true,
-    cancelable: true,
-    composed: true,
-    altKey: event.altKey,
-    ctrlKey: event.ctrlKey,
-    shiftKey: event.shiftKey,
-    metaKey: event.metaKey,
-    repeat: event.repeat,
-    location: event.location,
-  });
-
-  setTimeout(() => {
-    const reactFlowElement =
-      document.querySelector(".react-flow") ||
-      document.querySelector('[data-testid="rf__wrapper"]') ||
-      document.activeElement ||
-      document.body;
-
-    if (reactFlowElement) {
-      reactFlowElement.dispatchEvent(backspaceEvent);
-    }
-  }, 0);
-
-  return true;
-}
-
-/**
  * 处理当前平台的撤销快捷键
  */
 function handleUndo(event: KeyboardEvent): boolean {
@@ -76,8 +40,7 @@ function handleUndo(event: KeyboardEvent): boolean {
   }
 
   // 检查是否在输入框中，如果是则不处理
-  const target = event.target as HTMLElement;
-  if (isEditableElement(target)) {
+  if (isEditableElement(event.target)) {
     return false;
   }
 
@@ -108,8 +71,7 @@ function handleRedo(event: KeyboardEvent): boolean {
   }
 
   // 检查是否在输入框中，如果是则不处理
-  const target = event.target as HTMLElement;
-  if (isEditableElement(target)) {
+  if (isEditableElement(event.target)) {
     return false;
   }
 
@@ -136,7 +98,6 @@ function handleRedo(event: KeyboardEvent): boolean {
  */
 function handleGlobalKeydown(event: KeyboardEvent) {
   // 按优先级处理各种快捷键
-  if (handleDeleteKeyRedirection(event)) return;
   if (handleUndo(event)) return;
   if (handleRedo(event)) return;
 }

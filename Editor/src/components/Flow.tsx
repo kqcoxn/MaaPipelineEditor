@@ -54,6 +54,9 @@ import { sendToParent } from "../utils/embedBridge";
 import { useCanvasMotionPause } from "../hooks/useCanvasMotionPause";
 import { CanvasMotionContext } from "./flow/canvasMotionContext";
 
+/** 画布删除快捷键（原生支持 Backspace 与 Delete，并自动忽略输入框） */
+const DELETE_KEY_CODES = ["Backspace", "Delete"];
+
 /** 处理和出错的线压在主线下面；没变的线沿用同一个对象，不会跟着重渲染。 */
 const lowerSideEdge = memoize((edge: EdgeType) =>
   edgeKindOf(edge) === "next" ? edge : ({ ...edge, zIndex: -1 } as EdgeType));
@@ -717,7 +720,7 @@ function MainFlow() {
             onSelectionContextMenu={onSelectionContextMenu}
             onNodeDrag={onNodeDrag}
             onNodeDragStop={onNodeDragStop}
-            deleteKeyCode={canvasActive ? "Backspace" : null}
+            deleteKeyCode={canvasActive ? DELETE_KEY_CODES : null}
             nodesDraggable={!readOnly}
             nodesConnectable={!readOnly}
             elementsSelectable={true}
